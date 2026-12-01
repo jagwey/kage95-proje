@@ -119,7 +119,7 @@ public class ProfileController(
         if (!AllowedExtensions.Contains(ext))
             throw new ApiException(400, "Sadece PNG, JPG, WEBP veya GIF yükleyebilirsin.");
 
-        var uploadsDir = Path.Combine(env.ContentRootPath, "uploads", "avatars");
+        var uploadsDir = Path.Combine(AppPaths.GetUploadsDir(env.ContentRootPath), "avatars");
         Directory.CreateDirectory(uploadsDir);
         var fileName = $"u{current.Id}-{Guid.NewGuid():N}{ext.ToLowerInvariant()}";
         var fullPath = Path.Combine(uploadsDir, fileName);

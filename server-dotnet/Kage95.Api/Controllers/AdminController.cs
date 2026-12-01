@@ -397,7 +397,7 @@ public partial class AdminController(
         if (!AllowedExtensions.Contains(ext))
             throw new ApiException(400, "Sadece PNG, JPG, WEBP veya GIF yükleyebilirsin.");
 
-        var uploadsDir = Path.Combine(env.ContentRootPath, "uploads");
+        var uploadsDir = AppPaths.GetUploadsDir(env.ContentRootPath);
         Directory.CreateDirectory(uploadsDir);
         var fileName = $"{Guid.NewGuid():N}{ext.ToLowerInvariant()}";
         var fullPath = Path.Combine(uploadsDir, fileName);

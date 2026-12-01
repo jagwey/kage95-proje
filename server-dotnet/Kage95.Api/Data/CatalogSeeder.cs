@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Kage95.Api.Data.Entities;
+using Kage95.Api.Services;
 using Microsoft.EntityFrameworkCore;
 
 namespace Kage95.Api.Data;
@@ -25,8 +26,8 @@ public static class CatalogSeeder
     public static async Task SeedAsync(Kage95DbContext db, IConfiguration config, string contentRoot)
     {
         // 1. Seed initial mangas from shared/mangas.json if catalog is empty
-        var seedPath = Path.GetFullPath(Path.Combine(contentRoot, "..", "..", "shared", "mangas.json"));
-        if (File.Exists(seedPath) && !await db.Mangas.AnyAsync())
+        var seedPath = AppPaths.ResolveSeedMangasPath(contentRoot);
+        if (seedPath is not null && !await db.Mangas.AnyAsync())
         {
             var json = await File.ReadAllTextAsync(seedPath);
             var items = JsonSerializer.Deserialize<List<SeedManga>>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? [];

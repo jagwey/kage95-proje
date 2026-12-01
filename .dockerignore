@@ -1,0 +1,11 @@
+.git
+.github
+.vscode
+node_modules
+dist
+.env
+.env.*
+server-dotnet/**/bin
+server-dotnet/**/obj
+server-dotnet/Kage95.Api/uploads
+server-dotnet/Kage95.Tests

@@ -85,6 +85,16 @@ public class ApiIntegrationTests
     }
 
     [Fact]
+    public async Task Healthz_Returns_Ok()
+    {
+        await using var factory = new Kage95TestFactory();
+        var client = factory.CreateClient();
+
+        var res = await client.GetAsync("/healthz");
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+    }
+
+    [Fact]
     public async Task Swagger_And_CsrfProtection_Work()
     {
         await using var factory = new Kage95TestFactory();
