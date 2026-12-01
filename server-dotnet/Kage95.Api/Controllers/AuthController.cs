@@ -11,7 +11,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Kage95.Api.Controllers;
 
-/// <summary>Kullanıcı kayıt, giriş, oturum ve çıkış işlemleri.</summary>
+/// <summary>Kullanıcı kayıt, giriş, oturum, şifre değiştirme ve çıkış işlemleri.</summary>
 [ApiController]
 [Route("api/auth")]
 [Tags("Auth")]
@@ -109,9 +109,58 @@ public partial class AuthController(
         if (!ok || user is null)
             throw new ApiException(401, "Giriş bilgileri hatalı.");
 
+        if (user.BannedUntil.HasValue && user.BannedUntil.Value > DateTime.UtcNow)
+        {
+            var reason = string.IsNullOrWhiteSpace(user.BanReason) ? "" : $" Sebep: {user.BanReason}";
+            throw new ApiException(403, $"Hesabın {user.BannedUntil.Value:dd.MM.yyyy HH:mm} UTC tarihine kadar askıya alındı.{reason}");
+        }
+
         await StartSessionAsync(user.Id);
         var earned = await points.AwardDailyLoginAsync(user.Id);
         return Ok(new AuthResponse(ToDto(user), earned));
+    }
+
+    /// <summary>Mevcut şifreyi doğrulayarak yeni şifre belirler ve diğer oturumları kapatır.</summary>
+    [HttpPost("change-password")]
+    [EnableRateLimiting("auth")]
+    public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordRequest input)
+    {
+        var current = HttpContext.RequireCurrentUser();
+        var oldPass = input.CurrentPassword ?? "";
+        var newPass = input.NewPassword ?? "";
+        if (newPass.Length is < 10 or > 128)
+            throw new ApiException(400, "Yeni şifre 10–128 karakter olmalı.");
+
+        var user = await db.Users.FirstOrDefaultAsync(u => u.Id == current.Id)
+            ?? throw new ApiException(404, "Kullanıcı bulunamadı.");
+
+        if (!await passwords.VerifyPasswordAsync(oldPass, user.PasswordHash))
+            throw new ApiException(401, "Mevcut şifren hatalı.");
+
+        user.PasswordHash = await passwords.HashPasswordAsync(newPass);
+
+        // Close other sessions and issue a fresh session for current device
+        var oldSessions = await db.Sessions.Where(s => s.UserId == user.Id).ToListAsync();
+        db.Sessions.RemoveRange(oldSessions);
+        await db.SaveChangesAsync();
+
+        await StartSessionAsync(user.Id);
+        return NoContent();
+    }
+
+    /// <summary>Kullanıcının tüm cihazlardaki aktif oturumlarını sonlandırır.</summary>
+    [HttpPost("logout-all")]
+    public async Task<IActionResult> LogoutAll()
+    {
+        var current = HttpContext.RequireCurrentUser();
+        var sessions = await db.Sessions.Where(s => s.UserId == current.Id).ToListAsync();
+        if (sessions.Count > 0)
+        {
+            db.Sessions.RemoveRange(sessions);
+            await db.SaveChangesAsync();
+        }
+        Response.Cookies.Delete(SecurityAndSessionMiddleware.SessionCookieName, BuildCookieOptions());
+        return NoContent();
     }
 
     /// <summary>Aktif oturumu sonlandırır ve çerezi temizler.</summary>
@@ -171,5 +220,5 @@ public partial class AuthController(
     };
 
     private static UserDto ToDto(User u) =>
-        new(u.Id, u.Username, u.FirstName, u.LastName, u.Email, u.Role, u.Bio, u.AvatarUrl);
+        new(u.Id, u.Username, u.FirstName, u.LastName, u.Email, u.Role, u.Bio, u.AvatarUrl, u.MutedUntil);
 }

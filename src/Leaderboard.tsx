@@ -10,7 +10,15 @@ const periodLabels: Record<Period, string> = {
   hafta: 'Bu Hafta',
 }
 
-export function Leaderboard({ user, signIn }: { user: User | null; signIn: () => void }) {
+export function Leaderboard({
+  user,
+  signIn,
+  onOpenUser,
+}: {
+  user: User | null
+  signIn: () => void
+  onOpenUser: (username: string) => void
+}) {
   const [period, setPeriod] = useState<Period>('tum')
   const [data, setData] = useState<LeaderboardResponse | null>(null)
   const [loading, setLoading] = useState(true)
@@ -51,7 +59,7 @@ export function Leaderboard({ user, signIn }: { user: User | null; signIn: () =>
       </div>
 
       {me ? (
-        <div className="community-panel rank-banner">
+        <div className="community-panel rank-banner hero-glow-card">
           <div className="rank-main">
             <div>
               <p className="label">SENİN KONUMUN</p>
@@ -106,7 +114,9 @@ export function Leaderboard({ user, signIn }: { user: User | null; signIn: () =>
                       </div>
                       <div className="lb-user">
                         <div>
-                          <strong>@{row.username}</strong>
+                          <button type="button" className="user-link" onClick={() => onOpenUser(row.username)}>
+                            <strong>@{row.username}</strong>
+                          </button>
                           {badge && <span className={`role-badge role-${row.role}`}>{badge}</span>}
                         </div>
                         <small className="muted">{row.title} · Seviye {row.level}</small>

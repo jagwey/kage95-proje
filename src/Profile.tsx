@@ -1,5 +1,5 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
-import { Shield, Trophy, Upload, User as UserIcon } from 'lucide-react'
+import { Award, KeyRound, LogOut, Shield, Trophy, Upload, User as UserIcon } from 'lucide-react'
 import {
   api,
   errorText,
@@ -15,10 +15,12 @@ import {
 export function Profile({
   user,
   onUserUpdated,
+  onLoggedOut,
   onNavigate,
 }: {
   user: User
   onUserUpdated: (updated: User) => void
+  onLoggedOut: () => void
   onNavigate: (page: 'reading' | 'leaderboard' | 'admin' | 'favorites') => void
 }) {
   const [profile, setProfile] = useState<MyProfile | null>(null)
@@ -26,6 +28,13 @@ export function Profile({
   const [lastName, setLastName] = useState(user.lastName)
   const [bio, setBio] = useState(user.bio ?? '')
   const [avatarUrl, setAvatarUrl] = useState(user.avatarUrl ?? '')
+
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [securityMsg, setSecurityMsg] = useState('')
+  const [securityErr, setSecurityErr] = useState('')
+  const [securityBusy, setSecurityBusy] = useState(false)
+
   const [busy, setBusy] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [savedMsg, setSavedMsg] = useState('')
@@ -91,8 +100,39 @@ export function Profile({
     }
   }
 
+  async function changePassword(event: FormEvent) {
+    event.preventDefault()
+    setSecurityBusy(true)
+    setSecurityErr('')
+    setSecurityMsg('')
+    try {
+      await api('/auth/change-password', 'POST', { currentPassword, newPassword })
+      setCurrentPassword('')
+      setNewPassword('')
+      setSecurityMsg('Şifren güncellendi ve diğer cihazlardaki oturumlar kapatıldı.')
+    } catch (err) {
+      setSecurityErr(errorText(err))
+    } finally {
+      setSecurityBusy(false)
+    }
+  }
+
+  async function logoutAllDevices() {
+    if (!window.confirm('Bu cihaz dahil tüm cihazlardaki oturumlarını kapatmak istiyor musun?')) return
+    setSecurityBusy(true)
+    setSecurityErr('')
+    try {
+      await api('/auth/logout-all', 'POST')
+      onLoggedOut()
+    } catch (err) {
+      setSecurityErr(errorText(err))
+      setSecurityBusy(false)
+    }
+  }
+
   const badge = roleLabel(user.role)
   const rank = profile?.rank
+  const unlockedCount = profile?.badges.filter((b) => b.unlocked).length ?? 0
 
   return (
     <section className="stack">
@@ -118,7 +158,7 @@ export function Profile({
 
       {profile && (
         <>
-          <div className="community-panel profile-hero">
+          <div className="community-panel profile-hero hero-glow-card">
             <div className="profile-avatar-col">
               <div className="avatar-large">
                 {profile.avatarUrl
@@ -157,24 +197,65 @@ export function Profile({
             <div className="stat-box"><strong>{profile.stats.friendsCount}</strong><span>Arkadaş</span></div>
           </div>
 
+          <section className="community-panel stack">
+            <div className="friend-row">
+              <h3 className="inline-title"><Award size={19} /> Rozetlerim ({unlockedCount} / {profile.badges.length})</h3>
+            </div>
+            <div className="badge-grid">
+              {profile.badges.map((b) => (
+                <div key={b.code} className={`badge-card ${b.unlocked ? 'unlocked' : 'locked'}`}>
+                  <span className="badge-ico">{b.icon}</span>
+                  <div>
+                    <strong>{b.name}</strong>
+                    <div><small className="muted">{b.description}</small></div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+
           <div className="leaderboard-grid">
-            <form className="community-panel stack" onSubmit={saveProfile}>
-              <h3>Profil Bilgilerini Düzenle</h3>
-              <div className="form-grid">
-                <label>Ad<input value={firstName} onChange={(e) => setFirstName(e.target.value)} maxLength={60} required /></label>
-                <label>Soyad<input value={lastName} onChange={(e) => setLastName(e.target.value)} maxLength={60} required /></label>
-              </div>
-              <label>
-                Biyografi
-                <textarea value={bio} onChange={(e) => setBio(e.target.value)} maxLength={300} rows={3} placeholder="Kendinden ve sevdiğin mangalardan bahset..." />
-              </label>
-              <label>
-                Profil Resmi URL (isteğe bağlı)
-                <input value={avatarUrl} onChange={(e) => setAvatarUrl(e.target.value)} maxLength={500} placeholder="/uploads/avatars/... veya https://..." />
-              </label>
-              {savedMsg && <p className="success-text">{savedMsg}</p>}
-              <button className="primary align-start" disabled={busy}>{busy ? 'Kaydediliyor…' : 'Değişiklikleri kaydet'}</button>
-            </form>
+            <div className="stack">
+              <form className="community-panel stack" onSubmit={saveProfile}>
+                <h3>Profil Bilgilerini Düzenle</h3>
+                <div className="form-grid">
+                  <label>Ad<input value={firstName} onChange={(e) => setFirstName(e.target.value)} maxLength={60} required /></label>
+                  <label>Soyad<input value={lastName} onChange={(e) => setLastName(e.target.value)} maxLength={60} required /></label>
+                </div>
+                <label>
+                  Biyografi
+                  <textarea value={bio} onChange={(e) => setBio(e.target.value)} maxLength={300} rows={3} placeholder="Kendinden ve sevdiğin mangalardan bahset..." />
+                </label>
+                <label>
+                  Profil Resmi URL (isteğe bağlı)
+                  <input value={avatarUrl} onChange={(e) => setAvatarUrl(e.target.value)} maxLength={500} placeholder="/uploads/avatars/... veya https://..." />
+                </label>
+                {savedMsg && <p className="success-text">{savedMsg}</p>}
+                <button className="primary align-start" disabled={busy}>{busy ? 'Kaydediliyor…' : 'Değişiklikleri kaydet'}</button>
+              </form>
+
+              <form className="community-panel stack" onSubmit={changePassword}>
+                <h3 className="inline-title"><KeyRound size={18} /> Güvenlik & Oturumlar</h3>
+                <div className="form-grid">
+                  <label>
+                    Mevcut şifre
+                    <input type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} required />
+                  </label>
+                  <label>
+                    Yeni şifre (en az 10 karakter)
+                    <input type="password" minLength={10} maxLength={128} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required />
+                  </label>
+                </div>
+                {securityErr && <p role="alert" className="error">{securityErr}</p>}
+                {securityMsg && <p className="success-text">{securityMsg}</p>}
+                <div className="inline-form">
+                  <button className="primary" disabled={securityBusy}>Şifreyi değiştir</button>
+                  <button type="button" className="danger-btn" disabled={securityBusy} onClick={() => void logoutAllDevices()}>
+                    <LogOut size={14} /> Tüm cihazlardan çıkış yap
+                  </button>
+                </div>
+              </form>
+            </div>
 
             <section className="community-panel stack">
               <h3>Son Puan Hareketleri</h3>

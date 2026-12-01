@@ -8,18 +8,23 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Kage95.Api.Controllers;
 
-/// <summary>Hesabım (profil bilgileri, istatistikler, avatar ve puan geçmişi) işlemleri.</summary>
+/// <summary>Hesabım ve herkese açık kullanıcı profili, istatistikler, rozetler, avatar ve puan geçmişi işlemleri.</summary>
 [ApiController]
 [Route("api/profile")]
 [Tags("Profile (Hesabım)")]
-public class ProfileController(Kage95DbContext db, PointsService points, IWebHostEnvironment env) : ControllerBase
+public class ProfileController(
+    Kage95DbContext db,
+    PointsService points,
+    EngagementService engagement,
+    IWebHostEnvironment env
+) : ControllerBase
 {
     private static readonly HashSet<string> AllowedExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
         ".png", ".jpg", ".jpeg", ".webp", ".gif"
     };
 
-    /// <summary>Giriş yapan kullanıcının Hesabım profil özetini, rütbesini ve son puan geçmişini döner.</summary>
+    /// <summary>Giriş yapan kullanıcının Hesabım profil özetini, rozetlerini, rütbesini ve son puan geçmişini döner.</summary>
     [HttpGet("me")]
     public async Task<ActionResult<MyProfileDto>> GetMyProfile()
     {
@@ -29,6 +34,7 @@ public class ProfileController(Kage95DbContext db, PointsService points, IWebHos
 
         var rank = await points.GetUserRankSnapshotAsync(user.Id);
         var stats = await LoadStatsAsync(user.Id);
+        var badges = await engagement.GetUserBadgesAsync(user.Id);
         var recent = await db.PointRecords.AsNoTracking()
             .Where(p => p.UserId == user.Id && p.Points != 0)
             .OrderByDescending(p => p.CreatedAt)
@@ -48,6 +54,7 @@ public class ProfileController(Kage95DbContext db, PointsService points, IWebHos
             user.CreatedAt,
             rank,
             stats,
+            badges,
             recent.Select(p => new PointHistoryItemDto(
                 p.Id,
                 p.Action,
@@ -89,8 +96,10 @@ public class ProfileController(Kage95DbContext db, PointsService points, IWebHos
         if (!string.IsNullOrWhiteSpace(avatarUrl))
             earned = await points.AwardAsync(user.Id, PointsService.ActionAvatar, "profil_resmi");
 
+        await engagement.EvaluateBadgesAsync(user.Id);
+
         return Ok(new AuthResponse(
-            new UserDto(user.Id, user.Username, user.FirstName, user.LastName, user.Email, user.Role, user.Bio, user.AvatarUrl),
+            new UserDto(user.Id, user.Username, user.FirstName, user.LastName, user.Email, user.Role, user.Bio, user.AvatarUrl, user.MutedUntil),
             earned
         ));
     }
@@ -126,12 +135,13 @@ public class ProfileController(Kage95DbContext db, PointsService points, IWebHos
             user.AvatarUrl = url;
             await db.SaveChangesAsync();
             await points.AwardAsync(user.Id, PointsService.ActionAvatar, "profil_resmi");
+            await engagement.EvaluateBadgesAsync(user.Id);
         }
 
         return Ok(new UploadResultDto(url));
     }
 
-    /// <summary>Kullanıcı adına göre herkese açık profil özetini döner.</summary>
+    /// <summary>Kullanıcı adına göre herkese açık profil özetini ve rozetlerini döner.</summary>
     [HttpGet("{username}")]
     public async Task<ActionResult<PublicProfileDto>> GetPublicProfile(string username)
     {
@@ -141,6 +151,7 @@ public class ProfileController(Kage95DbContext db, PointsService points, IWebHos
 
         var rank = await points.GetUserRankSnapshotAsync(user.Id);
         var stats = await LoadStatsAsync(user.Id);
+        var badges = await engagement.GetUserBadgesAsync(user.Id);
 
         return Ok(new PublicProfileDto(
             user.Id,
@@ -153,7 +164,8 @@ public class ProfileController(Kage95DbContext db, PointsService points, IWebHos
             rank.TotalPoints,
             rank.Level,
             rank.Title,
-            stats
+            stats,
+            badges
         ));
     }
 

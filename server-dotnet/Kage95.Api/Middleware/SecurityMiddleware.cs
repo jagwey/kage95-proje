@@ -91,6 +91,16 @@ public partial class SecurityAndSessionMiddleware(RequestDelegate next)
                     .FirstOrDefaultAsync(s => s.TokenHash == hash && s.ExpiresAt > now);
                 if (session?.User != null)
                 {
+                    if (session.User.BannedUntil.HasValue && session.User.BannedUntil.Value > now)
+                    {
+                        var reason = string.IsNullOrWhiteSpace(session.User.BanReason) ? "" : $" Sebep: {session.User.BanReason}";
+                        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                        await context.Response.WriteAsJsonAsync(new
+                        {
+                            error = $"Hesabın {session.User.BannedUntil.Value:dd.MM.yyyy HH:mm} UTC tarihine kadar askıya alındı.{reason}"
+                        });
+                        return;
+                    }
                     context.Items[UserItemKey] = session.User;
                 }
             }
@@ -107,6 +117,15 @@ public static class HttpContextUserExtensions
 
     public static User RequireCurrentUser(this HttpContext context)
         => context.GetCurrentUser() ?? throw new ApiException(StatusCodes.Status401Unauthorized, "Bu işlem için giriş yap.");
+
+    public static User RequireNotMuted(this HttpContext context)
+    {
+        var user = context.RequireCurrentUser();
+        if (user.MutedUntil.HasValue && user.MutedUntil.Value > DateTime.UtcNow)
+            throw new ApiException(StatusCodes.Status403Forbidden,
+                $"Hesabın {user.MutedUntil.Value:dd.MM.yyyy HH:mm} UTC tarihine kadar susturuldu.");
+        return user;
+    }
 
     public static User RequireStaff(this HttpContext context)
     {

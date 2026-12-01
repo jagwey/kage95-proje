@@ -22,6 +22,9 @@ public class User
     public string Role { get; set; } = UserRoles.User;
     public string? Bio { get; set; }
     public string? AvatarUrl { get; set; }
+    public DateTime? BannedUntil { get; set; }
+    public string? BanReason { get; set; }
+    public DateTime? MutedUntil { get; set; }
     public DateTime CreatedAt { get; set; }
 
     public ICollection<Session> Sessions { get; set; } = [];
@@ -30,6 +33,8 @@ public class User
     public ICollection<Comment> Comments { get; set; } = [];
     public ICollection<ReadingListEntry> ReadingList { get; set; } = [];
     public ICollection<PointRecord> PointRecords { get; set; } = [];
+    public ICollection<Notification> Notifications { get; set; } = [];
+    public ICollection<UserBadge> Badges { get; set; } = [];
 }
 
 public class Session

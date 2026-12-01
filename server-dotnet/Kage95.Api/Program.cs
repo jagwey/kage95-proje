@@ -23,6 +23,7 @@ if (!builder.Environment.IsEnvironment("Testing"))
 
 builder.Services.AddSingleton<PasswordService>();
 builder.Services.AddScoped<PointsService>();
+builder.Services.AddScoped<EngagementService>();
 
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();

@@ -3,6 +3,7 @@ using Kage95.Api.Data;
 using Kage95.Api.Data.Entities;
 using Kage95.Api.DTOs;
 using Kage95.Api.Middleware;
+using Kage95.Api.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
@@ -13,7 +14,7 @@ namespace Kage95.Api.Controllers;
 [ApiController]
 [Route("api/social")]
 [Tags("Social (Arkadaşlar, Engelleme & Sohbet)")]
-public partial class SocialController(Kage95DbContext db) : ControllerBase
+public partial class SocialController(Kage95DbContext db, EngagementService engagement) : ControllerBase
 {
     [GeneratedRegex(@"^[a-z0-9_]{3,24}$")]
     private static partial Regex UsernameRegex();
@@ -89,6 +90,7 @@ public partial class SocialController(Kage95DbContext db) : ControllerBase
                 Status = FriendshipStatuses.Pending
             });
             await db.SaveChangesAsync();
+            await engagement.NotifyAsync(id, "friend_request", "Yeni arkadaşlık isteği", $"@{me.Username} sana arkadaşlık isteği gönderdi.");
         }
         else if (existing.Status == FriendshipStatuses.Blocked)
         {
@@ -113,6 +115,10 @@ public partial class SocialController(Kage95DbContext db) : ControllerBase
 
         existing.Status = FriendshipStatuses.Accepted;
         await db.SaveChangesAsync();
+
+        await engagement.NotifyAsync(id, "friend_accepted", "Arkadaşlık kabul edildi", $"@{me.Username} arkadaşlık isteğini kabul etti.");
+        await engagement.EvaluateBadgesAsync(me.Id);
+        await engagement.EvaluateBadgesAsync(id);
         return NoContent();
     }
 
@@ -251,7 +257,7 @@ public partial class SocialController(Kage95DbContext db) : ControllerBase
     [EnableRateLimiting("write")]
     public async Task<IActionResult> SendMessage(uint id, [FromBody] SendMessageRequest input)
     {
-        var me = HttpContext.RequireCurrentUser();
+        var me = HttpContext.RequireNotMuted();
         var (low, high) = Pair(me.Id, id);
 
         var body = (input.Body ?? "").Trim();
@@ -259,8 +265,12 @@ public partial class SocialController(Kage95DbContext db) : ControllerBase
         if ((string.IsNullOrEmpty(body) && mangaId is null) || body.Length > 2000)
             throw new ApiException(400, "Mesaj metni veya manga seç. Metin en fazla 2000 karakter olabilir.");
 
-        if (mangaId.HasValue && !await db.Mangas.AsNoTracking().AnyAsync(m => m.Id == mangaId.Value))
-            throw new ApiException(404, "Paylaşılacak manga bulunamadı.");
+        Manga? sharedManga = null;
+        if (mangaId.HasValue)
+        {
+            sharedManga = await db.Mangas.AsNoTracking().FirstOrDefaultAsync(m => m.Id == mangaId.Value)
+                ?? throw new ApiException(404, "Paylaşılacak manga bulunamadı.");
+        }
 
         var friendship = await db.Friendships.AsNoTracking()
             .FirstOrDefaultAsync(f => f.UserLow == low && f.UserHigh == high);
@@ -277,6 +287,11 @@ public partial class SocialController(Kage95DbContext db) : ControllerBase
             CreatedAt = DateTime.UtcNow
         });
         await db.SaveChangesAsync();
+
+        var preview = !string.IsNullOrEmpty(body)
+            ? (body.Length > 90 ? body[..90] + "…" : body)
+            : $"«{sharedManga?.Title}» mangasını paylaştı.";
+        await engagement.NotifyAsync(id, "message", $"@{me.Username} yeni mesaj gönderdi", preview, mangaId);
         return StatusCode(StatusCodes.Status201Created);
     }
 }

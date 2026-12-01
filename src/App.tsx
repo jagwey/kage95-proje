@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
-import { BookOpen, Heart, Search, Shield, Star, Trophy } from 'lucide-react'
+import { ArrowUpDown, BookOpen, Eye, Heart, Search, Shield, Sparkles, Star, Trophy } from 'lucide-react'
 import { Account, Modal } from './Account'
 import { Admin } from './Admin'
 import { Community } from './Community'
 import { Discussion } from './Discussion'
 import { Leaderboard } from './Leaderboard'
+import { NotificationsBell } from './NotificationsBell'
 import { Profile } from './Profile'
+import { PublicProfileModal } from './PublicProfileModal'
 import { Reader } from './Reader'
 import {
   api,
@@ -16,6 +18,7 @@ import {
   roleLabel,
   subscribePoints,
   type ChapterSummary,
+  type MangaSort,
   type ReadingListItem,
   type ReadingStatus,
   type User,
@@ -38,10 +41,12 @@ function readGuestFavorites(): number[] {
 function App() {
   const [page, setPage] = useState<Page>('all')
   const [query, setQuery] = useState('')
-  const [genre, setGenre] = useState('Tümü')
+  const [selectedGenres, setSelectedGenres] = useState<string[]>([])
+  const [sortBy, setSortBy] = useState<MangaSort>('default')
   const [readingFilter, setReadingFilter] = useState<'all' | ReadingStatus>('all')
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [activeChapterId, setActiveChapterId] = useState<number | null>(null)
+  const [viewingUsername, setViewingUsername] = useState<string | null>(null)
   const [share, setShare] = useState<Manga | null>(null)
   const [mangas, setMangas] = useState<Manga[]>(demo ? demoMangas : [])
   const [readingList, setReadingList] = useState<ReadingListItem[]>([])
@@ -66,7 +71,7 @@ function App() {
   const favorites = account ? account.favorites ?? [] : guestFavorites
   const selected = mangas.find((manga) => manga.id === selectedId)
   const selectedReading = selected ? readingList.find((r) => r.mangaId === selected.id) : undefined
-  const genres = useMemo(() => ['Tümü', ...new Set(mangas.flatMap((manga) => manga.genres))], [mangas])
+  const genres = useMemo(() => [...new Set(mangas.flatMap((manga) => manga.genres))], [mangas])
 
   useEffect(() => {
     let timer: number | undefined
@@ -176,15 +181,19 @@ function App() {
     }
   }
 
+  function clearSessionState() {
+    setAccount(null)
+    setReadingList([])
+    setShare(null)
+    setPage('all')
+  }
+
   async function logout() {
     setSavingAccount(true)
     setError('')
     try {
       await api('/auth/logout', 'POST')
-      setAccount(null)
-      setReadingList([])
-      setShare(null)
-      setPage('all')
+      clearSessionState()
     } catch (error) {
       setError(errorText(error))
     } finally {
@@ -247,17 +256,30 @@ function App() {
     }
   }
 
-  function resetFilters() {
-    setQuery('')
-    setGenre('Tümü')
+  function toggleGenre(item: string) {
+    setSelectedGenres((cur) => cur.includes(item) ? cur.filter((g) => g !== item) : [...cur, item])
   }
 
-  const visibleMangas = mangas.filter((manga) => {
-    const matchesText = [manga.title, manga.author, ...manga.genres].join(' ').toLocaleLowerCase('tr-TR')
-      .includes(query.trim().toLocaleLowerCase('tr-TR'))
-    return matchesText && (genre === 'Tümü' || manga.genres.includes(genre))
-      && (page !== 'favorites' || favorites.includes(manga.id))
-  })
+  function resetFilters() {
+    setQuery('')
+    setSelectedGenres([])
+    setSortBy('default')
+  }
+
+  const visibleMangas = useMemo(() => {
+    const filtered = mangas.filter((manga) => {
+      const matchesText = [manga.title, manga.japaneseTitle, manga.author, ...manga.genres].join(' ').toLocaleLowerCase('tr-TR')
+        .includes(query.trim().toLocaleLowerCase('tr-TR'))
+      const matchesGenres = selectedGenres.length === 0 || selectedGenres.every((g) => manga.genres.includes(g))
+      return matchesText && matchesGenres && (page !== 'favorites' || favorites.includes(manga.id))
+    })
+    const copy = [...filtered]
+    if (sortBy === 'rating') copy.sort((a, b) => b.rating - a.rating)
+    else if (sortBy === 'year') copy.sort((a, b) => b.year - a.year)
+    else if (sortBy === 'chapters') copy.sort((a, b) => b.chapters - a.chapters)
+    else if (sortBy === 'title') copy.sort((a, b) => a.title.localeCompare(b.title, 'tr-TR'))
+    return copy
+  }, [mangas, query, selectedGenres, sortBy, page, favorites])
 
   const filteredReading = readingFilter === 'all'
     ? readingList
@@ -270,7 +292,9 @@ function App() {
   return (
     <div className="site">
       <header className="header">
-        <button className="logo" onClick={() => { setPage('all'); resetFilters() }}>KAGE<span>95</span></button>
+        <button className="logo" onClick={() => { setPage('all'); resetFilters() }}>
+          <span className="logo-kanji">影</span> KAGE<span>95</span>
+        </button>
         <nav aria-label="Ana menü">
           <button className={page === 'all' ? 'active' : ''} onClick={() => setPage('all')}>Mangalar</button>
           <button className={page === 'favorites' ? 'active' : ''} onClick={() => setPage('favorites')}>
@@ -293,23 +317,35 @@ function App() {
           )}
         </nav>
         {showSearch && <label className="search">
-          <Search size={17} />
-          <input aria-label="Manga ara" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Manga ara..." />
+          <Search size={16} />
+          <input aria-label="Manga ara" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Manga, yazar veya tür ara…" />
         </label>}
         {!demo && <div className="account-controls">
-          {user
-            ? <>
+          {user ? (
+            <>
+              <NotificationsBell
+                user={user}
+                onOpenManga={(id) => { setPage('all'); setSelectedId(id) }}
+                onOpenCommunity={() => setPage('community')}
+              />
               <button
                 className={`user-pill ${page === 'profile' ? 'active' : ''}`}
                 onClick={() => setPage('profile')}
                 title="Hesabım sayfasına git">
+                <span className="user-pill-dot">
+                  {user.avatarUrl
+                    ? <img src={mediaUrl(user.avatarUrl)} alt={user.username} />
+                    : user.username[0]?.toUpperCase()}
+                </span>
                 <span>@{user.username}</span>
                 {userBadge && <span className={`role-badge role-${user.role}`}>{userBadge}</span>}
               </button>
               <button className="secondary" disabled={savingAccount || savingFavorite}
                 onClick={() => void logout()}>Çıkış</button>
             </>
-            : <button className="primary" disabled={checkingSession} onClick={() => setShowAccount(true)}>Giriş yap</button>}
+          ) : (
+            <button className="primary" disabled={checkingSession} onClick={() => setShowAccount(true)}>Giriş yap</button>
+          )}
         </div>}
       </header>
 
@@ -319,18 +355,19 @@ function App() {
           <button className="secondary" onClick={() => void reloadFavorites(account.user)}>Favorileri yeniden yükle</button>}
 
         {page === 'leaderboard' ? (
-          <Leaderboard user={user} signIn={() => setShowAccount(true)} />
+          <Leaderboard user={user} signIn={() => setShowAccount(true)} onOpenUser={(u) => setViewingUsername(u)} />
         ) : page === 'profile' ? (
           user ? (
             <Profile
               user={user}
               onUserUpdated={(updated) => setAccount((cur) => cur ? { ...cur, user: updated } : cur)}
+              onLoggedOut={clearSessionState}
               onNavigate={(target) => setPage(target)}
             />
           ) : (
             <section className="community-panel stack">
               <h2>Hesabım</h2>
-              <p className="muted">Hesap bilgilerini ve puan geçmişini görmek için giriş yap.</p>
+              <p className="muted">Hesap bilgilerini, rozetlerini ve puan geçmişini görmek için giriş yap.</p>
               <button className="primary align-start" onClick={() => setShowAccount(true)}>Giriş yap</button>
             </section>
           )
@@ -395,28 +432,63 @@ function App() {
           )
         ) : page === 'community' ? (
           <Community key={user?.id ?? 'guest'} user={user} mangas={mangas} share={share}
-            signIn={() => setShowAccount(true)} openManga={(id) => { setShare(null); setSelectedId(id) }} />
+            signIn={() => setShowAccount(true)}
+            openManga={(id) => { setShare(null); setSelectedId(id) }}
+            onOpenUser={(u) => setViewingUsername(u)} />
         ) : (
           <>
             <section className="intro">
-              <p>KAGE95 MANGA</p>
+              <div className="intro-watermark" aria-hidden="true">影95</div>
+              <div className="intro-eyebrow">
+                <Sparkles size={13} /> KAGE95 MANGA PLATFORMU
+              </div>
               <h1>İyi hikâyeler,<br /><span>yeni dünyalar.</span></h1>
-              <div className="intro-line">
+              <p className="intro-line">
                 {demo
                   ? 'Katalog önizlemesi · Favoriler bu tarayıcıda saklanır.'
-                  : `${mangas.map((m) => m.title).slice(0, 4).join(', ') || 'Manga kataloğu'} · Oku, puanla, liderlikte yüksel.`}
-              </div>
+                  : 'Mangaları keşfet, bölümleri oku, rozet ve puan toplayıp liderlik tablosunda yüksel.'}
+              </p>
+              {!demo && (
+                <div className="intro-actions">
+                  <button className="primary" onClick={() => setPage('leaderboard')}>
+                    <Trophy size={15} /> Liderlik Tablosu
+                  </button>
+                  <button className="secondary" onClick={() => user ? setPage('reading') : setShowAccount(true)}>
+                    <BookOpen size={15} /> {user ? `Okuma Listem (${readingList.length})` : 'Katıl ve Puan Kazan'}
+                  </button>
+                  <span className="hero-stat-pill">{mangas.length} seri yayında</span>
+                </div>
+              )}
             </section>
 
             <section className="catalog">
               <div className="heading">
                 <div><p className="label">KÜTÜPHANE</p><h2>{page === 'all' ? 'Mangalar' : 'Favorilerim'}</h2></div>
-                {!loading && !catalogError && <span>{visibleMangas.length} manga</span>}
+                <div className="inline-form">
+                  {!loading && !catalogError && <span className="muted">{visibleMangas.length} manga</span>}
+                  <label className="sort-box">
+                    <ArrowUpDown size={14} />
+                    <select aria-label="Sıralama" value={sortBy} onChange={(e) => setSortBy(e.target.value as MangaSort)}>
+                      <option value="default">Varsayılan</option>
+                      <option value="rating">En Yüksek Puan</option>
+                      <option value="year">En Yeni Yıl</option>
+                      <option value="chapters">En Çok Bölüm</option>
+                      <option value="title">A – Z</option>
+                    </select>
+                  </label>
+                </div>
               </div>
 
               <div className="filters">
-                {genres.map((item) => <button key={item} className={genre === item ? 'selected' : ''}
-                  onClick={() => setGenre(item)}>{item}</button>)}
+                <button className={selectedGenres.length === 0 ? 'selected' : ''} onClick={() => setSelectedGenres([])}>Tümü</button>
+                {genres.map((item) => (
+                  <button
+                    key={item}
+                    className={selectedGenres.includes(item) ? 'selected' : ''}
+                    onClick={() => toggleGenre(item)}>
+                    {item}
+                  </button>
+                ))}
               </div>
 
               {catalogError && <div className="empty">
@@ -430,26 +502,38 @@ function App() {
                     const isFavorite = favorites.includes(manga.id)
                     const track = readingList.find((r) => r.mangaId === manga.id)
                     return (
-                      <article className="card" key={manga.id}>
-                        <button className="cover" onClick={() => setSelectedId(manga.id)}>
-                          <img src={mediaUrl(manga.cover)} alt={`${manga.title} kapağı`} />
-                        </button>
-                        <div className="card-info">
-                          <button className="title" onClick={() => setSelectedId(manga.id)}>{manga.title}</button>
-                          <p>{manga.author}</p>
-                          <div>
-                            <span title={manga.ratingCount ? 'Topluluk puanı' : 'Katalog puanı'}>
-                              <Star size={14} fill="currentColor" /> {manga.rating.toLocaleString('tr-TR')}
-                            </span>
-                            <small>{manga.status}</small>
-                            {track && <small className="track-chip">{readingStatusLabels[track.status]} · B.{track.currentChapter}</small>}
-                          </div>
-                          <button className={`favorite ${isFavorite ? 'saved' : ''}`}
+                      <article className="card" key={manga.id} style={{ '--card-accent': manga.accent } as React.CSSProperties}>
+                        <div className="cover-wrap">
+                          <button className="cover" onClick={() => setSelectedId(manga.id)}>
+                            <img src={mediaUrl(manga.cover)} alt={`${manga.title} kapağı`} />
+                            <div className="cover-scrim">
+                              <span className="cover-rating" title={manga.ratingCount ? 'Topluluk puanı' : 'Katalog puanı'}>
+                                <Star size={13} fill="currentColor" /> {manga.rating.toLocaleString('tr-TR')}
+                              </span>
+                              <span className="cover-status">{manga.status}</span>
+                            </div>
+                          </button>
+                          <button className={`favorite glass-fav ${isFavorite ? 'saved' : ''}`}
                             onClick={() => void toggleFavorite(manga.id)} disabled={favoriteDisabled}
                             aria-label={`${manga.title} · ${isFavorite ? 'Favorilerden çıkar' : 'Favoriye ekle'}`}
                             aria-pressed={isFavorite}>
-                            <Heart size={17} fill={isFavorite ? 'currentColor' : 'none'} />
+                            <Heart size={16} fill={isFavorite ? 'currentColor' : 'none'} />
                           </button>
+                        </div>
+                        <div className="card-info">
+                          <button className="title" onClick={() => setSelectedId(manga.id)}>{manga.title}</button>
+                          {manga.japaneseTitle && manga.japaneseTitle !== manga.title && (
+                            <small className="jp-title">{manga.japaneseTitle}</small>
+                          )}
+                          <p className="card-meta">{manga.author} · {manga.year}</p>
+                          <div className="card-genres">
+                            {manga.genres.slice(0, 3).map((g) => <span key={g}>{g}</span>)}
+                          </div>
+                          <div className="card-footer">
+                            <small><BookOpen size={12} /> {manga.chapters} bölüm</small>
+                            <small><Eye size={12} /> {manga.views}</small>
+                            {track && <small className="track-chip">{readingStatusLabels[track.status]} · B.{track.currentChapter}</small>}
+                          </div>
                         </div>
                       </article>
                     )
@@ -475,7 +559,8 @@ function App() {
             <div>
               <p className="label">MANGA DETAYI</p>
               <h2>{selected.title}</h2>
-              <p className="author">{selected.author} · {selected.year} · {selected.chapters} bölüm</p>
+              {selected.japaneseTitle && <small className="jp-title">{selected.japaneseTitle}</small>}
+              <p className="author">{selected.author} · {selected.year} · {selected.chapters} bölüm · {selected.views} görüntülenme</p>
               <p>{selected.summary}</p>
               <div className="tags">{selected.genres.map((item) => <span key={item}>{item}</span>)}</div>
               <div className="inline-form">
@@ -554,7 +639,9 @@ function App() {
           )}
 
           {!demo && <Discussion key={`${selected.id}-${user?.id ?? 'guest'}`} mangaId={selected.id} user={user}
-            signIn={() => setShowAccount(true)} ratingChanged={() => void refreshCatalog()} />}
+            signIn={() => setShowAccount(true)}
+            ratingChanged={() => void refreshCatalog()}
+            onOpenUser={(u) => { setSelectedId(null); setViewingUsername(u) }} />}
         </Modal>
       )}
 
@@ -564,7 +651,16 @@ function App() {
           user={user}
           onSelectChapter={(id) => setActiveChapterId(id)}
           onCompleted={() => void refreshReadingList()}
+          onOpenUser={(u) => setViewingUsername(u)}
           onClose={() => setActiveChapterId(null)}
+        />
+      )}
+
+      {viewingUsername && (
+        <PublicProfileModal
+          username={viewingUsername}
+          currentUser={user}
+          onClose={() => setViewingUsername(null)}
         />
       )}
 
@@ -572,7 +668,7 @@ function App() {
 
       {toastPoints !== null && (
         <div className="points-toast" role="status" aria-live="polite">
-          <strong>+{toastPoints}</strong> puan kazandın!
+          ✨ <strong>+{toastPoints}</strong> puan kazandın!
         </div>
       )}
     </div>

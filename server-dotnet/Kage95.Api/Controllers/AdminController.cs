@@ -9,11 +9,16 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Kage95.Api.Controllers;
 
-/// <summary>Admin (tam yetki) ve Moderatör içerik/kullanıcı/rol yönetim paneli uçları.</summary>
+/// <summary>Admin (tam yetki) ve Moderatör içerik/kullanıcı/rol/moderasyon/denetim yönetim paneli uçları.</summary>
 [ApiController]
 [Route("api/admin")]
 [Tags("Admin & Moderation Panel")]
-public partial class AdminController(Kage95DbContext db, PointsService points, IWebHostEnvironment env) : ControllerBase
+public partial class AdminController(
+    Kage95DbContext db,
+    PointsService points,
+    EngagementService engagement,
+    IWebHostEnvironment env
+) : ControllerBase
 {
     private static readonly HashSet<string> AllowedExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -38,13 +43,26 @@ public partial class AdminController(Kage95DbContext db, PointsService points, I
         ));
     }
 
-    // ==================== USER & ROLE MANAGEMENT (ADMIN ONLY — TAM YETKİ) ====================
+    /// <summary>Son 60 admin/moderatör denetim kaydını döner (Admin veya Moderatör).</summary>
+    [HttpGet("audit-logs")]
+    public async Task<ActionResult<List<AuditLogDto>>> GetAuditLogs()
+    {
+        HttpContext.RequireStaff();
+        var logs = await db.AuditLogs.AsNoTracking()
+            .OrderByDescending(a => a.Id)
+            .Take(60)
+            .Select(a => new AuditLogDto(a.Id, a.ActorUsername, a.Action, a.Target, a.Details, a.CreatedAt))
+            .ToListAsync();
+        return Ok(logs);
+    }
 
-    /// <summary>Tüm kullanıcıları rol ve puan bilgileriyle listeler (Sadece Admin).</summary>
+    // ==================== USER, ROLE & MODERATION ====================
+
+    /// <summary>Tüm kullanıcıları rol, puan ve ban/susturma durumlarıyla listeler (Admin veya Moderatör).</summary>
     [HttpGet("users")]
     public async Task<ActionResult<List<AdminUserDto>>> GetUsers()
     {
-        HttpContext.RequireAdmin();
+        HttpContext.RequireStaff();
         var users = await db.Users.AsNoTracking().OrderBy(u => u.Id).ToListAsync();
         var totals = await db.PointRecords.AsNoTracking()
             .Where(p => p.Points != 0)
@@ -56,16 +74,9 @@ public partial class AdminController(Kage95DbContext db, PointsService points, I
         {
             var total = totals.GetValueOrDefault(u.Id, 0);
             return new AdminUserDto(
-                u.Id,
-                u.Username,
-                u.FirstName,
-                u.LastName,
-                u.Email,
-                u.Role,
-                total,
-                PointsService.ComputeLevel(total),
-                PointsService.ComputeTitle(total),
-                u.CreatedAt
+                u.Id, u.Username, u.FirstName, u.LastName, u.Email, u.Role,
+                total, PointsService.ComputeLevel(total), PointsService.ComputeTitle(total),
+                u.BannedUntil, u.BanReason, u.MutedUntil, u.CreatedAt
             );
         }).ToList();
 
@@ -87,13 +98,74 @@ public partial class AdminController(Kage95DbContext db, PointsService points, I
         if (target.Id == admin.Id && newRole != UserRoles.Admin)
             throw new ApiException(400, "Kendi admin yetkini kaldıramazsın.");
 
+        var oldRole = target.Role;
         target.Role = newRole;
         await db.SaveChangesAsync();
+
+        await engagement.LogAuditAsync(admin, "update_role", $"@{target.Username}", $"{oldRole} -> {newRole}");
+        await engagement.NotifyAsync(target.Id, "role", "Hesap rolün güncellendi", $"Yeni rolün: {newRole.ToUpperInvariant()}");
 
         var total = await points.GetTotalPointsAsync(target.Id);
         return Ok(new AdminUserDto(
             target.Id, target.Username, target.FirstName, target.LastName, target.Email, target.Role,
-            total, PointsService.ComputeLevel(total), PointsService.ComputeTitle(total), target.CreatedAt
+            total, PointsService.ComputeLevel(total), PointsService.ComputeTitle(total),
+            target.BannedUntil, target.BanReason, target.MutedUntil, target.CreatedAt
+        ));
+    }
+
+    /// <summary>Kullanıcıyı susturur (mute), askıya alır (ban) veya kısıtını kaldırır (unmute/unban).</summary>
+    [HttpPost("users/{id:int}/moderate")]
+    public async Task<ActionResult<AdminUserDto>> ModerateUser(uint id, [FromBody] ModerateUserRequest input)
+    {
+        var staff = HttpContext.RequireStaff();
+        var action = (input.Action ?? "").Trim().ToLowerInvariant();
+        if (action is not ("ban" or "unban" or "mute" or "unmute"))
+            throw new ApiException(400, "Geçerli işlemler: ban, unban, mute, unmute.");
+
+        var target = await db.Users.FirstOrDefaultAsync(u => u.Id == id)
+            ?? throw new ApiException(404, "Kullanıcı bulunamadı.");
+
+        if (target.Id == staff.Id)
+            throw new ApiException(400, "Kendi hesabına ceza uygulayamazsın.");
+        if (staff.Role != UserRoles.Admin && UserRoles.IsStaff(target.Role))
+            throw new ApiException(403, "Moderatörler başka yetkili hesaplara işlem yapamaz.");
+
+        var hours = Math.Clamp(input.Hours ?? 24, 1, 87600);
+        var reason = string.IsNullOrWhiteSpace(input.Reason) ? null : input.Reason.Trim();
+        if (reason is { Length: > 200 }) reason = reason[..200];
+
+        switch (action)
+        {
+            case "ban":
+                target.BannedUntil = DateTime.UtcNow.AddHours(hours);
+                target.BanReason = reason;
+                var sessions = await db.Sessions.Where(s => s.UserId == target.Id).ToListAsync();
+                db.Sessions.RemoveRange(sessions);
+                break;
+            case "unban":
+                target.BannedUntil = null;
+                target.BanReason = null;
+                break;
+            case "mute":
+                target.MutedUntil = DateTime.UtcNow.AddHours(hours);
+                await engagement.NotifyAsync(target.Id, "moderation", "Susturma uygulandı",
+                    $"Hesabın {hours} saat süreyle yorum/mesajdan susturuldu.{(reason != null ? " Sebep: " + reason : "")}");
+                break;
+            case "unmute":
+                target.MutedUntil = null;
+                await engagement.NotifyAsync(target.Id, "moderation", "Susturma kaldırıldı", "Artık tekrar yorum ve mesaj yazabilirsin.");
+                break;
+        }
+
+        await db.SaveChangesAsync();
+        await engagement.LogAuditAsync(staff, $"user_{action}", $"@{target.Username}",
+            action is "ban" or "mute" ? $"{hours} saat{(reason != null ? " · " + reason : "")}" : "Kısıt kaldırıldı");
+
+        var total = await points.GetTotalPointsAsync(target.Id);
+        return Ok(new AdminUserDto(
+            target.Id, target.Username, target.FirstName, target.LastName, target.Email, target.Role,
+            total, PointsService.ComputeLevel(total), PointsService.ComputeTitle(total),
+            target.BannedUntil, target.BanReason, target.MutedUntil, target.CreatedAt
         ));
     }
 
@@ -101,14 +173,21 @@ public partial class AdminController(Kage95DbContext db, PointsService points, I
     [HttpPost("users/{id:int}/points")]
     public async Task<ActionResult<object>> AdjustUserPoints(uint id, [FromBody] AdjustUserPointsRequest input)
     {
-        HttpContext.RequireAdmin();
+        var admin = HttpContext.RequireAdmin();
         if (input.Points == 0 || Math.Abs(input.Points) > 100000)
             throw new ApiException(400, "Puan değişimi -100000 ile +100000 arasında ve sıfırdan farklı olmalı.");
 
-        if (!await db.Users.AsNoTracking().AnyAsync(u => u.Id == id))
-            throw new ApiException(404, "Kullanıcı bulunamadı.");
+        var target = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == id)
+            ?? throw new ApiException(404, "Kullanıcı bulunamadı.");
 
         var newTotal = await points.AdjustByAdminAsync(id, input.Points, input.Note);
+        await engagement.EvaluateBadgesAsync(id);
+        await engagement.LogAuditAsync(admin, "adjust_points", $"@{target.Username}",
+            $"{(input.Points > 0 ? "+" : "")}{input.Points} puan{(string.IsNullOrWhiteSpace(input.Note) ? "" : " · " + input.Note.Trim())}");
+        await engagement.NotifyAsync(id, "points",
+            input.Points > 0 ? $"+{input.Points} yönetici bonusu" : $"{input.Points} puan düzeltmesi",
+            string.IsNullOrWhiteSpace(input.Note) ? "Yönetici tarafından puanın güncellendi." : input.Note.Trim());
+
         return Ok(new
         {
             userId = id,
@@ -129,8 +208,10 @@ public partial class AdminController(Kage95DbContext db, PointsService points, I
         var target = await db.Users.FirstOrDefaultAsync(u => u.Id == id)
             ?? throw new ApiException(404, "Kullanıcı bulunamadı.");
 
+        var targetName = target.Username;
         db.Users.Remove(target);
         await db.SaveChangesAsync();
+        await engagement.LogAuditAsync(admin, "delete_user", $"@{targetName}");
         return NoContent();
     }
 
@@ -140,7 +221,7 @@ public partial class AdminController(Kage95DbContext db, PointsService points, I
     [HttpPost("mangas")]
     public async Task<ActionResult<MangaDto>> CreateManga([FromBody] UpsertMangaRequest input)
     {
-        HttpContext.RequireStaff();
+        var staff = HttpContext.RequireStaff();
         ValidateMangaInput(input);
 
         var manga = new Manga
@@ -161,6 +242,7 @@ public partial class AdminController(Kage95DbContext db, PointsService points, I
         };
         db.Mangas.Add(manga);
         await db.SaveChangesAsync();
+        await engagement.LogAuditAsync(staff, "create_manga", manga.Title, $"id#{manga.Id}");
 
         return StatusCode(StatusCodes.Status201Created, new MangaDto(
             manga.Id, manga.Title, manga.JapaneseTitle, manga.Author, manga.Genres, manga.Summary,
@@ -172,7 +254,7 @@ public partial class AdminController(Kage95DbContext db, PointsService points, I
     [HttpPut("mangas/{id:int}")]
     public async Task<ActionResult<MangaDto>> UpdateManga(uint id, [FromBody] UpsertMangaRequest input)
     {
-        HttpContext.RequireStaff();
+        var staff = HttpContext.RequireStaff();
         ValidateMangaInput(input);
 
         var manga = await db.Mangas.FirstOrDefaultAsync(m => m.Id == id)
@@ -192,6 +274,7 @@ public partial class AdminController(Kage95DbContext db, PointsService points, I
         if (HexColorRegex().IsMatch(input.Accent ?? "")) manga.Accent = input.Accent!.Trim();
 
         await db.SaveChangesAsync();
+        await engagement.LogAuditAsync(staff, "update_manga", manga.Title, $"id#{manga.Id}");
 
         var uploadedChapters = await db.Chapters.AsNoTracking().CountAsync(c => c.MangaId == manga.Id);
         return Ok(new MangaDto(
@@ -204,20 +287,22 @@ public partial class AdminController(Kage95DbContext db, PointsService points, I
     [HttpDelete("mangas/{id:int}")]
     public async Task<IActionResult> DeleteManga(uint id)
     {
-        HttpContext.RequireStaff();
+        var staff = HttpContext.RequireStaff();
         var manga = await db.Mangas.FirstOrDefaultAsync(m => m.Id == id)
             ?? throw new ApiException(404, "Manga bulunamadı.");
 
+        var title = manga.Title;
         db.Mangas.Remove(manga);
         await db.SaveChangesAsync();
+        await engagement.LogAuditAsync(staff, "delete_manga", title, $"id#{id}");
         return NoContent();
     }
 
-    /// <summary>Bir mangaya yeni bölüm ve sıralı sayfa görselleri ekler (Admin veya Moderatör).</summary>
+    /// <summary>Bir mangaya yeni bölüm ekler ve favorileyen/okuyan kullanıcılara bildirim gönderir.</summary>
     [HttpPost("mangas/{mangaId:int}/chapters")]
     public async Task<ActionResult<ChapterSummaryDto>> CreateChapter(uint mangaId, [FromBody] CreateChapterRequest input)
     {
-        HttpContext.RequireStaff();
+        var staff = HttpContext.RequireStaff();
         var manga = await db.Mangas.FirstOrDefaultAsync(m => m.Id == mangaId)
             ?? throw new ApiException(404, "Manga bulunamadı.");
 
@@ -242,11 +327,7 @@ public partial class AdminController(Kage95DbContext db, PointsService points, I
             ChapterNumber = input.ChapterNumber,
             Title = title,
             CreatedAt = DateTime.UtcNow,
-            Pages = urls.Select((url, idx) => new ChapterPage
-            {
-                PageNumber = (uint)(idx + 1),
-                ImageUrl = url
-            }).ToList()
+            Pages = urls.Select((url, idx) => new ChapterPage { PageNumber = (uint)(idx + 1), ImageUrl = url }).ToList()
         };
 
         db.Chapters.Add(chapter);
@@ -254,6 +335,18 @@ public partial class AdminController(Kage95DbContext db, PointsService points, I
             manga.Chapters = (uint)Math.Ceiling(input.ChapterNumber);
 
         await db.SaveChangesAsync();
+        await engagement.LogAuditAsync(staff, "create_chapter", $"{manga.Title} #{input.ChapterNumber}", title);
+
+        // Notify users who favorited or track this manga
+        var favUsers = await db.Favorites.AsNoTracking().Where(f => f.MangaId == mangaId).Select(f => f.UserId).ToListAsync();
+        var rlUsers = await db.ReadingLists.AsNoTracking().Where(r => r.MangaId == mangaId).Select(r => r.UserId).ToListAsync();
+        foreach (var followerId in favUsers.Union(rlUsers).Where(uid => uid != staff.Id))
+        {
+            await engagement.NotifyAsync(followerId, "new_chapter",
+                $"Yeni Bölüm: {manga.Title}",
+                $"Bölüm {input.ChapterNumber} — {title} yayında!",
+                manga.Id);
+        }
 
         return StatusCode(StatusCodes.Status201Created,
             new ChapterSummaryDto(chapter.Id, chapter.MangaId, chapter.ChapterNumber, chapter.Title, chapter.Pages.Count, chapter.CreatedAt));
@@ -263,12 +356,14 @@ public partial class AdminController(Kage95DbContext db, PointsService points, I
     [HttpDelete("chapters/{chapterId:int}")]
     public async Task<IActionResult> DeleteChapter(uint chapterId)
     {
-        HttpContext.RequireStaff();
-        var chapter = await db.Chapters.FirstOrDefaultAsync(c => c.Id == chapterId)
+        var staff = HttpContext.RequireStaff();
+        var chapter = await db.Chapters.Include(c => c.Manga).FirstOrDefaultAsync(c => c.Id == chapterId)
             ?? throw new ApiException(404, "Bölüm bulunamadı.");
 
+        var label = $"{chapter.Manga.Title} #{chapter.ChapterNumber}";
         db.Chapters.Remove(chapter);
         await db.SaveChangesAsync();
+        await engagement.LogAuditAsync(staff, "delete_chapter", label);
         return NoContent();
     }
 
@@ -276,13 +371,14 @@ public partial class AdminController(Kage95DbContext db, PointsService points, I
     [HttpDelete("comments/{commentId:int}")]
     public async Task<IActionResult> DeleteCommentAsStaff(uint commentId)
     {
-        HttpContext.RequireStaff();
+        var staff = HttpContext.RequireStaff();
         var comment = await db.Comments.FirstOrDefaultAsync(c => c.Id == commentId)
             ?? throw new ApiException(404, "Yorum bulunamadı.");
 
         db.Comments.Remove(comment);
         await db.SaveChangesAsync();
         await points.RemoveCommentPointsAsync(commentId);
+        await engagement.LogAuditAsync(staff, "delete_comment", $"comment#{commentId}", $"manga#{comment.MangaId}");
         return NoContent();
     }
 

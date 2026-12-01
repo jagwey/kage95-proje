@@ -1,5 +1,6 @@
 export type UserRole = 'user' | 'moderator' | 'admin'
 export type ReadingStatus = 'reading' | 'completed' | 'plan_to_read' | 'dropped'
+export type MangaSort = 'default' | 'rating' | 'year' | 'chapters' | 'title'
 
 export type User = {
   id: number
@@ -10,11 +11,36 @@ export type User = {
   role: UserRole
   bio?: string | null
   avatarUrl?: string | null
+  mutedUntil?: string | null
 }
 
 export type ProfileSummary = { id: number; username: string; role: UserRole }
 export type Friend = ProfileSummary & { status: 'pending' | 'accepted'; requestedBy: number }
 export type BlockedUser = ProfileSummary
+
+export type Badge = {
+  code: string
+  name: string
+  description: string
+  icon: string
+  unlocked: boolean
+  unlockedAt: string | null
+}
+
+export type NotificationItem = {
+  id: number
+  type: string
+  title: string
+  body: string
+  linkMangaId: number | null
+  isRead: boolean
+  createdAt: string
+}
+
+export type NotificationsResponse = {
+  unreadCount: number
+  items: NotificationItem[]
+}
 
 export type Comment = {
   id: number
@@ -23,6 +49,10 @@ export type Comment = {
   role: UserRole
   body: string
   createdAt: string
+  parentId: number | null
+  chapterId: number | null
+  likeCount: number
+  likedByMe: boolean
 }
 
 export type Discussion = {
@@ -30,6 +60,8 @@ export type Discussion = {
   comments: Comment[]
   hasMore: boolean
 }
+
+export type LikeToggleResult = { liked: boolean; likeCount: number }
 
 export type Message = {
   id: number
@@ -138,7 +170,23 @@ export type MyProfile = {
   createdAt: string
   rank: LeaderboardMe
   stats: ProfileStats
+  badges: Badge[]
   recentPoints: PointHistoryItem[]
+}
+
+export type PublicProfile = {
+  id: number
+  username: string
+  role: UserRole
+  bio: string | null
+  avatarUrl: string | null
+  createdAt: string
+  rank: number | null
+  totalPoints: number
+  level: number
+  title: string
+  stats: ProfileStats
+  badges: Badge[]
 }
 
 export type AdminStats = {
@@ -160,6 +208,18 @@ export type AdminUser = {
   totalPoints: number
   level: number
   title: string
+  bannedUntil: string | null
+  banReason: string | null
+  mutedUntil: string | null
+  createdAt: string
+}
+
+export type AuditLog = {
+  id: number
+  actorUsername: string
+  action: string
+  target: string
+  details: string | null
   createdAt: string
 }
 

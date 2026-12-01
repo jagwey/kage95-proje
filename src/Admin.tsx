@@ -1,5 +1,5 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
-import { BookOpen, Plus, Shield, Trash2, Upload, Users } from 'lucide-react'
+import { Ban, BookOpen, History, Plus, Shield, Trash2, Upload, Users, VolumeX } from 'lucide-react'
 import {
   api,
   errorText,
@@ -8,13 +8,14 @@ import {
   uploadImage,
   type AdminStats,
   type AdminUser,
+  type AuditLog,
   type ChapterSummary,
   type User,
   type UserRole,
 } from './api'
 import type { Manga } from './data'
 
-type AdminTab = 'mangas' | 'chapters' | 'users'
+type AdminTab = 'users' | 'mangas' | 'chapters' | 'audit'
 
 const emptyMangaForm = {
   title: '',
@@ -41,9 +42,10 @@ export function Admin({
   onCatalogChanged: () => Promise<void>
 }) {
   const isFullAdmin = user.role === 'admin'
-  const [tab, setTab] = useState<AdminTab>(isFullAdmin ? 'users' : 'mangas')
+  const [tab, setTab] = useState<AdminTab>('users')
   const [stats, setStats] = useState<AdminStats | null>(null)
   const [users, setUsers] = useState<AdminUser[]>([])
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([])
   const [roleDrafts, setRoleDrafts] = useState<Record<number, UserRole>>({})
   const [pointsDrafts, setPointsDrafts] = useState<Record<number, { amount: string; note: string }>>({})
 
@@ -66,12 +68,15 @@ export function Admin({
   }
 
   async function loadUsers() {
-    if (!isFullAdmin) return
     const list = await api<AdminUser[]>('/admin/users')
     setUsers(list)
     const drafts: Record<number, UserRole> = {}
     list.forEach((u) => { drafts[u.id] = u.role })
     setRoleDrafts(drafts)
+  }
+
+  async function loadAudit() {
+    setAuditLogs(await api<AuditLog[]>('/admin/audit-logs'))
   }
 
   async function loadChapters(mangaId: number) {
@@ -81,8 +86,9 @@ export function Admin({
 
   useEffect(() => {
     void loadStats().catch((e) => setError(errorText(e)))
-    if (isFullAdmin) void loadUsers().catch((e) => setError(errorText(e)))
-  }, [isFullAdmin])
+    void loadUsers().catch((e) => setError(errorText(e)))
+    void loadAudit().catch((e) => setError(errorText(e)))
+  }, [])
 
   useEffect(() => {
     if (!chapterMangaId && mangas.length > 0) setChapterMangaId(mangas[0].id)
@@ -99,7 +105,7 @@ export function Admin({
     try {
       await action()
       if (successText) setMessage(successText)
-      await loadStats()
+      await Promise.all([loadStats(), loadAudit()])
     } catch (err) {
       setError(errorText(err))
     } finally {
@@ -181,9 +187,7 @@ export function Admin({
     setError('')
     try {
       const urls: string[] = []
-      for (const file of files) {
-        urls.push(await uploadImage('/admin/upload', file))
-      }
+      for (const file of files) urls.push(await uploadImage('/admin/upload', file))
       setPageUrlsText((prev) => [prev.trim(), ...urls].filter(Boolean).join('\n'))
       setMessage(`${urls.length} sayfa görseli yüklendi.`)
     } catch (err) {
@@ -209,7 +213,7 @@ export function Admin({
       setChapterNum(String((Number(chapterNum) || 0) + 1))
       await loadChapters(chapterMangaId)
       await onCatalogChanged()
-    }, 'Yeni bölüm eklendi.')
+    }, 'Yeni bölüm yayınlandı ve takipçilere bildirim gönderildi.')
   }
 
   async function handleSaveRole(targetId: number) {
@@ -219,6 +223,23 @@ export function Admin({
       await api(`/admin/users/${targetId}/role`, 'PATCH', { role })
       await loadUsers()
     }, 'Kullanıcı rolü güncellendi.')
+  }
+
+  async function handleModerate(target: AdminUser, action: 'ban' | 'unban' | 'mute' | 'unmute') {
+    let hours: number | undefined
+    let reason: string | undefined
+    if (action === 'ban' || action === 'mute') {
+      const hStr = window.prompt(`@${target.username} için süre (saat):`, action === 'ban' ? '168' : '24')
+      if (hStr === null) return
+      hours = Math.max(1, Number(hStr) || 24)
+      const rStr = window.prompt('Sebep (isteğe bağlı):', '')
+      if (rStr === null) return
+      reason = rStr.trim() || undefined
+    }
+    await run(async () => {
+      await api(`/admin/users/${target.id}/moderate`, 'POST', { action, hours, reason })
+      await loadUsers()
+    }, `@${target.username} için "${action}" işlemi uygulandı.`)
   }
 
   async function handleAdjustPoints(targetId: number) {
@@ -238,6 +259,8 @@ export function Admin({
     }, 'Kullanıcı puanı güncellendi.')
   }
 
+  const nowMs = Date.now()
+
   return (
     <section className="stack">
       <div className="heading">
@@ -246,16 +269,17 @@ export function Admin({
           <h2 className="inline-title"><Shield size={26} /> {isFullAdmin ? 'Admin Paneli' : 'Mod Paneli'}</h2>
         </div>
         <div className="filters">
-          {isFullAdmin && (
-            <button className={tab === 'users' ? 'selected' : ''} onClick={() => setTab('users')}>
-              <Users size={14} /> Kullanıcılar & Yetkiler
-            </button>
-          )}
+          <button className={tab === 'users' ? 'selected' : ''} onClick={() => setTab('users')}>
+            <Users size={14} /> Kullanıcılar & Moderasyon
+          </button>
           <button className={tab === 'mangas' ? 'selected' : ''} onClick={() => setTab('mangas')}>
             <Plus size={14} /> Mangalar
           </button>
           <button className={tab === 'chapters' ? 'selected' : ''} onClick={() => setTab('chapters')}>
             <BookOpen size={14} /> Bölümler
+          </button>
+          <button className={tab === 'audit' ? 'selected' : ''} onClick={() => setTab('audit')}>
+            <History size={14} /> Denetim Kaydı ({auditLogs.length})
           </button>
         </div>
       </div>
@@ -274,84 +298,107 @@ export function Admin({
       {error && <p role="alert" className="error">{error}</p>}
       {message && <p role="status" className="success-text">{message}</p>}
 
-      {tab === 'users' && isFullAdmin && (
+      {tab === 'users' && (
         <div className="community-panel stack">
           <div className="friend-row">
-            <h3>Kullanıcılar, Mod/Admin Yetki Yönetimi & Puan</h3>
+            <h3>{isFullAdmin ? 'Kullanıcılar, Yetki, Ban/Susturma & Puan' : 'Kullanıcı Moderasyonu'}</h3>
             <button className="secondary" disabled={busy} onClick={() => void run(loadUsers)}>Yenile</button>
           </div>
           <div className="admin-users-list">
             {users.map((u) => {
               const badge = roleLabel(u.role)
               const pDraft = pointsDrafts[u.id] ?? { amount: '', note: '' }
+              const isBanned = !!u.bannedUntil && new Date(u.bannedUntil).getTime() > nowMs
+              const isMuted = !!u.mutedUntil && new Date(u.mutedUntil).getTime() > nowMs
+              const canModerate = u.id !== user.id && (isFullAdmin || u.role === 'user')
+
               return (
                 <div key={u.id} className="admin-user-card">
                   <div className="friend-row">
                     <div>
                       <strong>@{u.username}</strong>{' '}
                       {badge && <span className={`role-badge role-${u.role}`}>{badge}</span>}
+                      {isBanned && <span className="role-badge role-admin">BANLI</span>}
+                      {isMuted && <span className="role-badge role-moderator">SUSTURULDU</span>}
                       <span className="muted"> · {u.firstName} {u.lastName} ({u.email})</span>
                       <div>
                         <small className="muted">
                           {u.title} · Sv. {u.level} · {u.totalPoints} puan · Katılım: {formatDate(u.createdAt)}
+                          {isBanned && u.banReason ? ` · Ban sebebi: ${u.banReason}` : ''}
                         </small>
                       </div>
                     </div>
-                    {u.id !== user.id && (
-                      <button
-                        className="danger-btn"
-                        disabled={busy}
-                        onClick={() => {
-                          if (window.confirm(`@${u.username} kullanıcısını kalıcı olarak silmek istediğine emin misin?`)) {
-                            void run(async () => {
-                              await api(`/admin/users/${u.id}`, 'DELETE')
-                              await loadUsers()
-                            }, `@${u.username} silindi.`)
-                          }
-                        }}>
-                        <Trash2 size={14} /> Sil
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="admin-user-actions">
                     <div className="inline-form">
-                      <select
-                        aria-label={`${u.username} rolü`}
-                        value={roleDrafts[u.id] ?? u.role}
-                        disabled={busy || u.id === user.id}
-                        onChange={(e) => setRoleDrafts((prev) => ({ ...prev, [u.id]: e.target.value as UserRole }))}>
-                        <option value="user">Üye (user)</option>
-                        <option value="moderator">Moderatör (moderator)</option>
-                        <option value="admin">Admin (tam yetki)</option>
-                      </select>
-                      <button
-                        className="primary"
-                        disabled={busy || u.id === user.id || (roleDrafts[u.id] ?? u.role) === u.role}
-                        onClick={() => void handleSaveRole(u.id)}>
-                        Rolü kaydet
-                      </button>
-                    </div>
-
-                    <div className="inline-form">
-                      <input
-                        type="number"
-                        style={{ width: 95 }}
-                        placeholder="+50 / -20"
-                        value={pDraft.amount}
-                        onChange={(e) => setPointsDrafts((prev) => ({ ...prev, [u.id]: { ...pDraft, amount: e.target.value } }))}
-                      />
-                      <input
-                        style={{ width: 170 }}
-                        placeholder="Not (isteğe bağlı)"
-                        value={pDraft.note}
-                        onChange={(e) => setPointsDrafts((prev) => ({ ...prev, [u.id]: { ...pDraft, note: e.target.value } }))}
-                      />
-                      <button className="secondary" disabled={busy || !pDraft.amount} onClick={() => void handleAdjustPoints(u.id)}>
-                        Puan uygula
-                      </button>
+                      {canModerate && (
+                        <>
+                          <button className="secondary" disabled={busy}
+                            onClick={() => void handleModerate(u, isMuted ? 'unmute' : 'mute')}>
+                            <VolumeX size={13} /> {isMuted ? 'Susturmayı kaldır' : 'Sustur'}
+                          </button>
+                          <button className="danger-btn" disabled={busy}
+                            onClick={() => void handleModerate(u, isBanned ? 'unban' : 'ban')}>
+                            <Ban size={13} /> {isBanned ? 'Banı kaldır' : 'Banla'}
+                          </button>
+                        </>
+                      )}
+                      {isFullAdmin && u.id !== user.id && (
+                        <button
+                          className="danger-btn"
+                          disabled={busy}
+                          onClick={() => {
+                            if (window.confirm(`@${u.username} kullanıcısını kalıcı olarak silmek istediğine emin misin?`)) {
+                              void run(async () => {
+                                await api(`/admin/users/${u.id}`, 'DELETE')
+                                await loadUsers()
+                              }, `@${u.username} silindi.`)
+                            }
+                          }}>
+                          <Trash2 size={14} /> Sil
+                        </button>
+                      )}
                     </div>
                   </div>
+
+                  {isFullAdmin && (
+                    <div className="admin-user-actions">
+                      <div className="inline-form">
+                        <select
+                          aria-label={`${u.username} rolü`}
+                          value={roleDrafts[u.id] ?? u.role}
+                          disabled={busy || u.id === user.id}
+                          onChange={(e) => setRoleDrafts((prev) => ({ ...prev, [u.id]: e.target.value as UserRole }))}>
+                          <option value="user">Üye (user)</option>
+                          <option value="moderator">Moderatör (moderator)</option>
+                          <option value="admin">Admin (tam yetki)</option>
+                        </select>
+                        <button
+                          className="primary"
+                          disabled={busy || u.id === user.id || (roleDrafts[u.id] ?? u.role) === u.role}
+                          onClick={() => void handleSaveRole(u.id)}>
+                          Rolü kaydet
+                        </button>
+                      </div>
+
+                      <div className="inline-form">
+                        <input
+                          type="number"
+                          style={{ width: 95 }}
+                          placeholder="+50 / -20"
+                          value={pDraft.amount}
+                          onChange={(e) => setPointsDrafts((prev) => ({ ...prev, [u.id]: { ...pDraft, amount: e.target.value } }))}
+                        />
+                        <input
+                          style={{ width: 170 }}
+                          placeholder="Not (isteğe bağlı)"
+                          value={pDraft.note}
+                          onChange={(e) => setPointsDrafts((prev) => ({ ...prev, [u.id]: { ...pDraft, note: e.target.value } }))}
+                        />
+                        <button className="secondary" disabled={busy || !pDraft.amount} onClick={() => void handleAdjustPoints(u.id)}>
+                          Puan uygula
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )
             })}
@@ -487,6 +534,32 @@ export function Admin({
               ))
             )}
           </div>
+        </div>
+      )}
+
+      {tab === 'audit' && (
+        <div className="community-panel stack">
+          <div className="friend-row">
+            <h3>Denetim Kaydı (Son İşlemler)</h3>
+            <button className="secondary" disabled={busy} onClick={() => void run(loadAudit)}>Yenile</button>
+          </div>
+          {auditLogs.length === 0 ? (
+            <p className="muted">Henüz kaydedilmiş yönetim işlemi yok.</p>
+          ) : (
+            <div className="rules-list">
+              {auditLogs.map((log) => (
+                <div key={log.id} className="friend-row rule-item">
+                  <div>
+                    <strong>@{log.actorUsername}</strong>{' '}
+                    <span className="points-pill">{log.action}</span>{' '}
+                    <span>{log.target}</span>
+                    {log.details && <small className="muted"> · {log.details}</small>}
+                  </div>
+                  <small className="muted">{formatDate(log.createdAt)}</small>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </section>

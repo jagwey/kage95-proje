@@ -9,7 +9,8 @@ public record UserDto(
     string Email,
     string Role,
     string? Bio = null,
-    string? AvatarUrl = null
+    string? AvatarUrl = null,
+    DateTime? MutedUntil = null
 );
 
 public record AuthMeResponse(UserDto? User, int PointsEarned = 0);
@@ -24,8 +25,34 @@ public record RegisterRequest(
 );
 
 public record LoginRequest(string Login, string Password);
+public record ChangePasswordRequest(string CurrentPassword, string NewPassword);
 
-// --- Profile (Hesabım) ---
+// --- Badges & Notifications ---
+public record BadgeDto(
+    string Code,
+    string Name,
+    string Description,
+    string Icon,
+    bool Unlocked,
+    DateTime? UnlockedAt
+);
+
+public record NotificationDto(
+    uint Id,
+    string Type,
+    string Title,
+    string Body,
+    uint? LinkMangaId,
+    bool IsRead,
+    DateTime CreatedAt
+);
+
+public record NotificationsResponseDto(
+    int UnreadCount,
+    List<NotificationDto> Items
+);
+
+// --- Profile (Hesabım & Herkese Açık Profil) ---
 public record PointHistoryItemDto(
     uint Id,
     string Action,
@@ -56,6 +83,7 @@ public record MyProfileDto(
     DateTime CreatedAt,
     LeaderboardMeDto Rank,
     ProfileStatsDto Stats,
+    List<BadgeDto> Badges,
     List<PointHistoryItemDto> RecentPoints
 );
 
@@ -70,7 +98,8 @@ public record PublicProfileDto(
     int TotalPoints,
     int Level,
     string Title,
-    ProfileStatsDto Stats
+    ProfileStatsDto Stats,
+    List<BadgeDto> Badges
 );
 
 public record UpdateProfileRequest(
@@ -136,7 +165,7 @@ public record MangaDto(
 
 public record FavoritesBatchRequest(List<uint> Ids);
 public record RatingRequest(int Score);
-public record CommentRequest(string Body);
+public record CommentRequest(string Body, uint? ParentId = null, uint? ChapterId = null);
 
 public record CommentDto(
     uint Id,
@@ -144,8 +173,14 @@ public record CommentDto(
     string Username,
     string Role,
     string Body,
-    DateTime CreatedAt
+    DateTime CreatedAt,
+    uint? ParentId = null,
+    uint? ChapterId = null,
+    int LikeCount = 0,
+    bool LikedByMe = false
 );
+
+public record LikeToggleResultDto(bool Liked, int LikeCount);
 
 public record RatingSummaryDto(decimal? Average, int Count, int? Mine);
 
@@ -238,11 +273,24 @@ public record AdminUserDto(
     int TotalPoints,
     int Level,
     string Title,
+    DateTime? BannedUntil,
+    string? BanReason,
+    DateTime? MutedUntil,
     DateTime CreatedAt
 );
 
 public record UpdateUserRoleRequest(string Role);
 public record AdjustUserPointsRequest(int Points, string? Note);
+public record ModerateUserRequest(string Action, int? Hours, string? Reason);
+
+public record AuditLogDto(
+    uint Id,
+    string ActorUsername,
+    string Action,
+    string Target,
+    string? Details,
+    DateTime CreatedAt
+);
 
 public record UpsertMangaRequest(
     string Title,

@@ -48,10 +48,26 @@ public class Comment
 {
     public uint Id { get; set; }
     public uint MangaId { get; set; }
+    public uint? ChapterId { get; set; }
+    public uint? ParentId { get; set; }
     public uint UserId { get; set; }
     public string Body { get; set; } = string.Empty;
     public DateTime CreatedAt { get; set; }
 
     public Manga Manga { get; set; } = null!;
+    public Chapter? Chapter { get; set; }
+    public Comment? Parent { get; set; }
+    public ICollection<Comment> Replies { get; set; } = [];
+    public ICollection<CommentLike> Likes { get; set; } = [];
+    public User User { get; set; } = null!;
+}
+
+public class CommentLike
+{
+    public uint CommentId { get; set; }
+    public uint UserId { get; set; }
+    public DateTime CreatedAt { get; set; }
+
+    public Comment Comment { get; set; } = null!;
     public User User { get; set; } = null!;
 }

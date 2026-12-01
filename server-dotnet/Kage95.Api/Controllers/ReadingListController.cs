@@ -13,7 +13,7 @@ namespace Kage95.Api.Controllers;
 [ApiController]
 [Route("api/reading-list")]
 [Tags("Reading List (Okuma Listem)")]
-public class ReadingListController(Kage95DbContext db, PointsService points) : ControllerBase
+public class ReadingListController(Kage95DbContext db, PointsService points, EngagementService engagement) : ControllerBase
 {
     /// <summary>Giriş yapan kullanıcının tüm okuma listesini döner.</summary>
     [HttpGet]
@@ -25,13 +25,8 @@ public class ReadingListController(Kage95DbContext db, PointsService points) : C
             .Where(r => r.UserId == user.Id)
             .OrderByDescending(r => r.UpdatedAt)
             .Select(r => new ReadingListItemDto(
-                r.MangaId,
-                r.Manga.Title,
-                r.Manga.Cover,
-                r.Manga.Chapters,
-                r.Status,
-                r.CurrentChapter,
-                r.UpdatedAt
+                r.MangaId, r.Manga.Title, r.Manga.Cover, r.Manga.Chapters,
+                r.Status, r.CurrentChapter, r.UpdatedAt
             ))
             .ToListAsync();
 
@@ -76,6 +71,7 @@ public class ReadingListController(Kage95DbContext db, PointsService points) : C
 
         await db.SaveChangesAsync();
         var earned = await points.AwardAsync(user.Id, PointsService.ActionLibraryAdd, $"kutuphane:{mangaId}");
+        await engagement.EvaluateBadgesAsync(user.Id);
         return Ok(new ActionResultDto(earned));
     }
 

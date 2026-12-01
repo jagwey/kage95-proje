@@ -190,4 +190,90 @@ public class ApiIntegrationTests
         Assert.Empty(searchBlocked!);
         Assert.Equal(HttpStatusCode.NoContent, (await adminClient.SendAsync(WriteReq(HttpMethod.Delete, $"/api/social/blocks/{modUser.Id}"))).StatusCode);
     }
+
+    [Fact]
+    public async Task Notifications_Badges_Likes_Replies_Moderation_AuditLogs_And_PasswordChange_Work()
+    {
+        await using var factory = new Kage95TestFactory();
+        await factory.SeedMangaAsync();
+
+        var adminClient = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true });
+        var memberClient = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true });
+
+        // Register admin + member
+        Assert.Equal(HttpStatusCode.Created, (await adminClient.SendAsync(WriteReq(HttpMethod.Post, "/api/auth/register",
+            new RegisterRequest("Ali", "Admin", "admin2@test.local", "jagwey", "SuperSecret123")))).StatusCode);
+        await factory.MakeAdminAsync("jagwey");
+
+        var memberRes = await memberClient.SendAsync(WriteReq(HttpMethod.Post, "/api/auth/register",
+            new RegisterRequest("Ece", "Member", "ece@test.local", "ece_reader", "SuperSecret123")));
+        Assert.Equal(HttpStatusCode.Created, memberRes.StatusCode);
+        var member = (await memberRes.Content.ReadFromJsonAsync<AuthResponse>())!.User;
+
+        // Member posts a comment -> gets first_comment badge -> admin replies & likes -> member gets notification
+        Assert.Equal(HttpStatusCode.Created, (await memberClient.SendAsync(WriteReq(HttpMethod.Post, "/api/mangas/1/comments",
+            new CommentRequest("Bu manga ||gizli spoiler|| gerçekten çok güzel olmuş!")))).StatusCode);
+
+        var disc = await adminClient.GetFromJsonAsync<DiscussionDto>("/api/mangas/1/discussion");
+        Assert.NotNull(disc);
+        var parentComment = Assert.Single(disc!.Comments);
+
+        var likeRes = await adminClient.SendAsync(WriteReq(HttpMethod.Post, $"/api/comments/{parentComment.Id}/like"));
+        Assert.Equal(HttpStatusCode.OK, likeRes.StatusCode);
+        var likeData = await likeRes.Content.ReadFromJsonAsync<LikeToggleResultDto>();
+        Assert.True(likeData!.Liked);
+        Assert.Equal(1, likeData.LikeCount);
+
+        Assert.Equal(HttpStatusCode.Created, (await adminClient.SendAsync(WriteReq(HttpMethod.Post, "/api/mangas/1/comments",
+            new CommentRequest("Kesinlikle katılıyorum, sonraki bölüm çok daha iyi!", parentComment.Id)))).StatusCode);
+
+        // Chapter comment works
+        Assert.Equal(HttpStatusCode.Created, (await memberClient.SendAsync(WriteReq(HttpMethod.Post, "/api/chapters/1/comments",
+            new CommentRequest("İlk bölüm açılışı harikaydı!")))).StatusCode);
+        var chComments = await memberClient.GetFromJsonAsync<List<CommentDto>>("/api/chapters/1/comments");
+        Assert.Single(chComments!);
+
+        // Member has unread notifications (badge + comment reply)
+        var notifs = await memberClient.GetFromJsonAsync<NotificationsResponseDto>("/api/notifications");
+        Assert.True(notifs!.UnreadCount >= 2);
+        Assert.Equal(HttpStatusCode.NoContent, (await memberClient.SendAsync(WriteReq(HttpMethod.Post, "/api/notifications/read-all"))).StatusCode);
+        var afterRead = await memberClient.GetFromJsonAsync<NotificationsResponseDto>("/api/notifications");
+        Assert.Equal(0, afterRead!.UnreadCount);
+
+        // Public profile includes unlocked first_comment badge
+        var pub = await adminClient.GetFromJsonAsync<PublicProfileDto>("/api/profile/ece_reader");
+        Assert.Contains(pub!.Badges, b => b.Code == "first_comment" && b.Unlocked);
+
+        // Admin mutes member -> comment rejected (403) -> unmute restores
+        Assert.Equal(HttpStatusCode.OK, (await adminClient.SendAsync(WriteReq(HttpMethod.Post, $"/api/admin/users/{member.Id}/moderate",
+            new ModerateUserRequest("mute", 24, "Spam")))).StatusCode);
+        var mutedComment = await memberClient.SendAsync(WriteReq(HttpMethod.Post, "/api/mangas/1/comments",
+            new CommentRequest("Susturulmuşken yorum denemesi")));
+        Assert.Equal(HttpStatusCode.Forbidden, mutedComment.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await adminClient.SendAsync(WriteReq(HttpMethod.Post, $"/api/admin/users/{member.Id}/moderate",
+            new ModerateUserRequest("unmute", null, null)))).StatusCode);
+
+        // Admin bans member -> login rejected (403) -> unban restores
+        Assert.Equal(HttpStatusCode.OK, (await adminClient.SendAsync(WriteReq(HttpMethod.Post, $"/api/admin/users/{member.Id}/moderate",
+            new ModerateUserRequest("ban", 48, "Kural ihlali")))).StatusCode);
+        var bannedLogin = await memberClient.SendAsync(WriteReq(HttpMethod.Post, "/api/auth/login",
+            new LoginRequest("ece_reader", "SuperSecret123")));
+        Assert.Equal(HttpStatusCode.Forbidden, bannedLogin.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await adminClient.SendAsync(WriteReq(HttpMethod.Post, $"/api/admin/users/{member.Id}/moderate",
+            new ModerateUserRequest("unban", null, null)))).StatusCode);
+
+        // Audit logs recorded moderation actions
+        var logs = await adminClient.GetFromJsonAsync<List<AuditLogDto>>("/api/admin/audit-logs");
+        Assert.Contains(logs!, l => l.Action == "user_mute" && l.Target == "@ece_reader");
+        Assert.Contains(logs!, l => l.Action == "user_ban" && l.Target == "@ece_reader");
+
+        // Password change + logout-all
+        Assert.Equal(HttpStatusCode.OK, (await memberClient.SendAsync(WriteReq(HttpMethod.Post, "/api/auth/login",
+            new LoginRequest("ece_reader", "SuperSecret123")))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await memberClient.SendAsync(WriteReq(HttpMethod.Post, "/api/auth/change-password",
+            new ChangePasswordRequest("SuperSecret123", "BrandNewPass999!")))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await memberClient.SendAsync(WriteReq(HttpMethod.Post, "/api/auth/logout-all"))).StatusCode);
+        var meAfterLogout = await memberClient.GetFromJsonAsync<AuthMeResponse>("/api/auth/me");
+        Assert.Null(meAfterLogout!.User);
+    }
 }

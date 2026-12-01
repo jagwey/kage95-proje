@@ -19,6 +19,55 @@ namespace Kage95.Api.Data.Migrations
                 .HasAnnotation("ProductVersion", "10.0.12")
                 .HasAnnotation("Relational:MaxIdentifierLength", 64);
 
+            modelBuilder.Entity("Kage95.Api.Data.Entities.AuditLog", b =>
+                {
+                    b.Property<uint>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int unsigned")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("varchar(50)")
+                        .HasColumnName("action");
+
+                    b.Property<uint?>("ActorId")
+                        .HasColumnType("int unsigned")
+                        .HasColumnName("actor_id");
+
+                    b.Property<string>("ActorUsername")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("varchar(24)")
+                        .HasColumnName("actor_username");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<string>("Details")
+                        .HasMaxLength(300)
+                        .HasColumnType("varchar(300)")
+                        .HasColumnName("details");
+
+                    b.Property<string>("Target")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("varchar(120)")
+                        .HasColumnName("target");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActorId");
+
+                    b.HasIndex("CreatedAt");
+
+                    b.ToTable("audit_logs", (string)null);
+                });
+
             modelBuilder.Entity("Kage95.Api.Data.Entities.Chapter", b =>
                 {
                     b.Property<uint>("Id")
@@ -96,6 +145,10 @@ namespace Kage95.Api.Data.Migrations
                         .HasColumnType("varchar(1000)")
                         .HasColumnName("body");
 
+                    b.Property<uint?>("ChapterId")
+                        .HasColumnType("int unsigned")
+                        .HasColumnName("chapter_id");
+
                     b.Property<DateTime>("CreatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp")
@@ -106,17 +159,48 @@ namespace Kage95.Api.Data.Migrations
                         .HasColumnType("int unsigned")
                         .HasColumnName("manga_id");
 
+                    b.Property<uint?>("ParentId")
+                        .HasColumnType("int unsigned")
+                        .HasColumnName("parent_id");
+
                     b.Property<uint>("UserId")
                         .HasColumnType("int unsigned")
                         .HasColumnName("user_id");
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ParentId");
+
                     b.HasIndex("UserId");
+
+                    b.HasIndex("ChapterId", "Id");
 
                     b.HasIndex("MangaId", "Id");
 
                     b.ToTable("comments", (string)null);
+                });
+
+            modelBuilder.Entity("Kage95.Api.Data.Entities.CommentLike", b =>
+                {
+                    b.Property<uint>("CommentId")
+                        .HasColumnType("int unsigned")
+                        .HasColumnName("comment_id");
+
+                    b.Property<uint>("UserId")
+                        .HasColumnType("int unsigned")
+                        .HasColumnName("user_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.HasKey("CommentId", "UserId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("comment_likes", (string)null);
                 });
 
             modelBuilder.Entity("Kage95.Api.Data.Entities.Favorite", b =>
@@ -298,6 +382,58 @@ namespace Kage95.Api.Data.Migrations
                     b.ToTable("messages", (string)null);
                 });
 
+            modelBuilder.Entity("Kage95.Api.Data.Entities.Notification", b =>
+                {
+                    b.Property<uint>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int unsigned")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("varchar(300)")
+                        .HasColumnName("body");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<bool>("IsRead")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("tinyint(1)")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_read");
+
+                    b.Property<uint?>("LinkMangaId")
+                        .HasColumnType("int unsigned")
+                        .HasColumnName("link_manga_id");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("varchar(120)")
+                        .HasColumnName("title");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)")
+                        .HasColumnName("type");
+
+                    b.Property<uint>("UserId")
+                        .HasColumnType("int unsigned")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "IsRead", "Id");
+
+                    b.ToTable("notifications", (string)null);
+                });
+
             modelBuilder.Entity("Kage95.Api.Data.Entities.PointRecord", b =>
                 {
                     b.Property<uint>("Id")
@@ -437,6 +573,15 @@ namespace Kage95.Api.Data.Migrations
                         .HasColumnType("varchar(500)")
                         .HasColumnName("avatar_url");
 
+                    b.Property<string>("BanReason")
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)")
+                        .HasColumnName("ban_reason");
+
+                    b.Property<DateTime?>("BannedUntil")
+                        .HasColumnType("datetime")
+                        .HasColumnName("banned_until");
+
                     b.Property<string>("Bio")
                         .HasMaxLength(300)
                         .HasColumnType("varchar(300)")
@@ -465,6 +610,10 @@ namespace Kage95.Api.Data.Migrations
                         .HasMaxLength(60)
                         .HasColumnType("varchar(60)")
                         .HasColumnName("last_name");
+
+                    b.Property<DateTime?>("MutedUntil")
+                        .HasColumnType("datetime")
+                        .HasColumnName("muted_until");
 
                     b.Property<string>("PasswordHash")
                         .IsRequired()
@@ -497,6 +646,38 @@ namespace Kage95.Api.Data.Migrations
                     b.ToTable("users", (string)null);
                 });
 
+            modelBuilder.Entity("Kage95.Api.Data.Entities.UserBadge", b =>
+                {
+                    b.Property<uint>("UserId")
+                        .HasColumnType("int unsigned")
+                        .HasColumnName("user_id");
+
+                    b.Property<string>("BadgeCode")
+                        .HasMaxLength(40)
+                        .HasColumnType("varchar(40)")
+                        .HasColumnName("badge_code");
+
+                    b.Property<DateTime>("UnlockedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp")
+                        .HasColumnName("unlocked_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.HasKey("UserId", "BadgeCode");
+
+                    b.ToTable("user_badges", (string)null);
+                });
+
+            modelBuilder.Entity("Kage95.Api.Data.Entities.AuditLog", b =>
+                {
+                    b.HasOne("Kage95.Api.Data.Entities.User", "Actor")
+                        .WithMany()
+                        .HasForeignKey("ActorId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Actor");
+                });
+
             modelBuilder.Entity("Kage95.Api.Data.Entities.Chapter", b =>
                 {
                     b.HasOne("Kage95.Api.Data.Entities.Manga", "Manga")
@@ -521,11 +702,21 @@ namespace Kage95.Api.Data.Migrations
 
             modelBuilder.Entity("Kage95.Api.Data.Entities.Comment", b =>
                 {
+                    b.HasOne("Kage95.Api.Data.Entities.Chapter", "Chapter")
+                        .WithMany()
+                        .HasForeignKey("ChapterId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
                     b.HasOne("Kage95.Api.Data.Entities.Manga", "Manga")
                         .WithMany("Comments")
                         .HasForeignKey("MangaId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("Kage95.Api.Data.Entities.Comment", "Parent")
+                        .WithMany("Replies")
+                        .HasForeignKey("ParentId")
+                        .OnDelete(DeleteBehavior.Cascade);
 
                     b.HasOne("Kage95.Api.Data.Entities.User", "User")
                         .WithMany("Comments")
@@ -533,7 +724,30 @@ namespace Kage95.Api.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.Navigation("Chapter");
+
                     b.Navigation("Manga");
+
+                    b.Navigation("Parent");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Kage95.Api.Data.Entities.CommentLike", b =>
+                {
+                    b.HasOne("Kage95.Api.Data.Entities.Comment", "Comment")
+                        .WithMany("Likes")
+                        .HasForeignKey("CommentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Kage95.Api.Data.Entities.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Comment");
 
                     b.Navigation("User");
                 });
@@ -592,6 +806,17 @@ namespace Kage95.Api.Data.Migrations
                     b.Navigation("Friendship");
 
                     b.Navigation("Manga");
+                });
+
+            modelBuilder.Entity("Kage95.Api.Data.Entities.Notification", b =>
+                {
+                    b.HasOne("Kage95.Api.Data.Entities.User", "User")
+                        .WithMany("Notifications")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("Kage95.Api.Data.Entities.PointRecord", b =>
@@ -654,9 +879,27 @@ namespace Kage95.Api.Data.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("Kage95.Api.Data.Entities.UserBadge", b =>
+                {
+                    b.HasOne("Kage95.Api.Data.Entities.User", "User")
+                        .WithMany("Badges")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("Kage95.Api.Data.Entities.Chapter", b =>
                 {
                     b.Navigation("Pages");
+                });
+
+            modelBuilder.Entity("Kage95.Api.Data.Entities.Comment", b =>
+                {
+                    b.Navigation("Likes");
+
+                    b.Navigation("Replies");
                 });
 
             modelBuilder.Entity("Kage95.Api.Data.Entities.Friendship", b =>
@@ -679,9 +922,13 @@ namespace Kage95.Api.Data.Migrations
 
             modelBuilder.Entity("Kage95.Api.Data.Entities.User", b =>
                 {
+                    b.Navigation("Badges");
+
                     b.Navigation("Comments");
 
                     b.Navigation("Favorites");
+
+                    b.Navigation("Notifications");
 
                     b.Navigation("PointRecords");
 

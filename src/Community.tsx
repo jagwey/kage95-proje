@@ -128,8 +128,13 @@ function Chat({ friend, user, mangas, preselected, openManga }: {
   )
 }
 
-export function Community({ user, mangas, share, signIn, openManga }: {
-  user: User | null; mangas: Manga[]; share: Manga | null; signIn: () => void; openManga: (id: number) => void
+export function Community({ user, mangas, share, signIn, openManga, onOpenUser }: {
+  user: User | null
+  mangas: Manga[]
+  share: Manga | null
+  signIn: () => void
+  openManga: (id: number) => void
+  onOpenUser: (username: string) => void
 }) {
   const [friends, setFriends] = useState<Friend[]>([])
   const [blocked, setBlocked] = useState<BlockedUser[]>([])
@@ -209,7 +214,9 @@ export function Community({ user, mangas, share, signIn, openManga }: {
             return (
               <div className="friend-row" key={person.id}>
                 <div>
-                  <strong>@{person.username}</strong>
+                  <button type="button" className="user-link" onClick={() => onOpenUser(person.username)}>
+                    <strong>@{person.username}</strong>
+                  </button>
                   {badge && <span className={`role-badge role-${person.role}`}>{badge}</span>}
                 </div>
                 <div className="inline-form">
@@ -234,7 +241,9 @@ export function Community({ user, mangas, share, signIn, openManga }: {
             return (
               <div key={friend.id} className="friend-row">
                 <div>
-                  <strong>@{friend.username}</strong>
+                  <button type="button" className="user-link" onClick={() => onOpenUser(friend.username)}>
+                    <strong>@{friend.username}</strong>
+                  </button>
                   {badge && <span className={`role-badge role-${friend.role}`}>{badge}</span>}
                 </div>
                 {friend.status === 'accepted'
