@@ -44,6 +44,7 @@
 Tüm sunum dosyaları **`jagweyy@gmail.com`** Google Drive hesabındaki **`KAGE95-SUNUM`** klasöründe hazırdır:  
 https://drive.google.com/drive/folders/1hYJVfRNb1yeKsb0Y9HnxwAL_mGM14rC-
 
+- **Sunum Cep Rehberi & Türkçe Okunuşlar (5 sayfa, telefondan okumaya uygun):** `KAGE95_Sunum_Cep_Rehberi_ve_Okunuslar.pdf` — [Doğrudan Drive linki](https://drive.google.com/file/d/1wLL1NQF73U-AfiJ4bpNGXsQS8QBIA7Tm/view)
 - **Sunum (16 slayt, 16:9, konuşmacı notlu, Slayt 10 yeni sade ER ile güncel):** `KAGE95_Sunum.pptx` & `KAGE95_Sunum.pdf`
 - **Teknik Dokümantasyon (21 sayfa, diyagram + ekran görüntüsü gömülü):** `KAGE95_Teknik_Dokumantasyon.pdf` & `KAGE95_Teknik_Dokumantasyon.docx`
 - **Sade Açık-Tema ER Diyagramları (2 sayfa, sıfır çizgi kesişimi):** `KAGE95_ER_Diyagramlari.pdf`
