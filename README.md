@@ -1,58 +1,66 @@
 # KAGE95 Manga
 
-KAGE95, React ve TypeScript ile hazırlanmış bir manga kataloğu. Node.js ve Express API’si hesapları, katalog kayıtlarını, favorileri, yorumları, puanları, arkadaşlıkları ve sohbet geçmişini MySQL’de saklar.
+KAGE95, **React 19 + TypeScript + Vite** arayüzü ve **ASP.NET Core 10 + Entity Framework Core 10 + MySQL 8.4** backend’i ile hazırlanmış tam yığın (full-stack) bir manga okuma ve topluluk platformudur.
 
-## Yerelde çalıştırma
+## Özellikler
 
-Node.js 22.12+ ve MySQL 8.4 kullan. MySQL’de yönetici hesabıyla uygulamaya özel bir veritabanı ve kullanıcı oluştur. Örnek yerel kurulumda parola yer tutucusunu kendi değerine değiştir.
+- **Katalog & Okuyucu:** Tür filtreleme, arama, sıralama, dikey (Webtoon) ve tek sayfa bölüm okuyucu.
+- **Hesap & Güvenlik:** Tuzlu BouncyCastle Scrypt (`N=131072, r=8, p=1`) parola özeti, SHA-256 hash’li `HttpOnly` oturum çerezi (`kage95_session`), `X-Kage95: 1` CSRF koruması ve RBAC (`user`, `moderator`, `admin`).
+- **Topluluk & Etkileşim:** Favoriler, okuma listesi, 1–10 puanlama, spoiler (`||...||`) destekli yanıtlı yorumlar, yorum beğenme, bildirimler, puan/seviye/rozet sistemi ve liderlik tablosu.
+- **Sosyal:** Arkadaşlık istekleri, engelleme, gerçek zamanlıya yakın DM sohbet ve manga paylaşımı.
+- **Admin & Moderasyon Paneli:** Kapak/sayfa görseli yükleme (`POST /api/admin/upload`), manga/bölüm CRUD, kullanıcı rol/puan/ban/mute yönetimi ve `audit_logs` denetim kaydı.
+- **API Dokümantasyonu:** `/swagger` altında yerleşik OpenAPI / Swagger UI.
 
-```sql
-CREATE DATABASE kage95 CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
-CREATE USER 'kage95'@'127.0.0.1' IDENTIFIED BY 'BURAYA_YEREL_PAROLANI_YAZ';
-GRANT ALL PRIVILEGES ON kage95.* TO 'kage95'@'127.0.0.1';
-```
+## Yerelde Çalıştırma
 
-`.env.example` dosyasını `.env` olarak kopyala. MySQL bağlantı bilgilerini doldur ve kayıtları kur.
+### Gereksinimler
+- Node.js 22.12+
+- .NET 10 SDK
+- MySQL 8.4 (yerel kurulum veya Docker)
+
+### Hızlı Kurulum
+
+1. `.env.example` dosyasını `.env` olarak kopyala ve MySQL bağlantı bilgilerini doldur:
+   ```sh
+   cp .env.example .env
+   ```
+2. Frontend bağımlılıklarını kur:
+   ```sh
+   npm ci
+   ```
+3. Backend’i başlat (EF Core başlangıçta 16 MySQL tablosunu otomatik migrate eder ve `shared/mangas.json` ile başlangıç kataloğunu yükler):
+   ```sh
+   npm run start
+   ```
+4. İkinci terminalde Vite geliştirme sunucusunu başlat:
+   ```sh
+   npm run dev
+   ```
+   - Uygulama: `http://127.0.0.1:5173`
+   - Swagger API: `http://127.0.0.1:3001/swagger`
+   - Sağlık kontrolü: `http://127.0.0.1:3001/healthz`
+
+*(Alternatif olarak `./kage95-baslat.sh` tek tıkla Docker MySQL 8.4 + API + Frontend servislerini birlikte başlatır.)*
+
+## Mimari & Klasör Yapısı
+
+| Yol | Görevi |
+| --- | --- |
+| `src/` | React 19 + TypeScript SPA bileşenleri (`App`, `Admin`, `Reader`, `Discussion`, `Community`, `Profile`, `Leaderboard`, `NotificationsBell`, `api.ts`) |
+| `server-dotnet/Kage95.Api/Controllers/` | 9 REST API denetleyicisi (56 endpoint: `Auth`, `Catalog`, `Chapters`, `ReadingList`, `Profile`, `Leaderboard`, `Notifications`, `Social`, `Admin`) |
+| `server-dotnet/Kage95.Api/Data/` | `Kage95DbContext`, 16 MySQL tablosunun EF Core varlıkları, migration’lar ve `CatalogSeeder` |
+| `server-dotnet/Kage95.Api/Middleware/` | Hata yakalama, güvenlik başlıkları, `X-Kage95: 1` CSRF kontrolü ve oturum çözümleme |
+| `server-dotnet/Kage95.Api/Services/` | `PasswordService` (Scrypt), `PointsService`, `EngagementService`, `AppPaths` |
+| `server-dotnet/Kage95.Tests/` | Birim ve entegrasyon testleri (`dotnet test`) |
+| `shared/mangas.json` | Başlangıç katalog verisi |
+| `Dockerfile` & `railway.toml` | Çok aşamalı Docker (Node 22 + .NET 10) ve Railway dağıtım yapılandırması |
+
+## Testler
 
 ```sh
-npm ci
-npm run db:setup
+DOTNET_HOSTBUILDER__RELOADCONFIGONCHANGE=false dotnet test server-dotnet/Kage95.Tests/Kage95.Tests.csproj
 ```
 
-İlk terminalde `npm run dev:api`, ikinci terminalde `npm run dev` çalıştır. Tarayıcıda Vite’ın gösterdiği adresi aç. Vite, `/api` isteklerini varsayılan olarak `127.0.0.1:3001` adresine iletir. API farklı porttaysa Vite’ı başlatırken `KAGE95_API_TARGET` ortam değişkenini ayarla.
+## Üretim & Dağıtım
 
-Kurulum komutu eksik tabloları ve başlangıçtaki üç mangayı ekler. Yeniden çalıştırıldığında mevcut katalog kayıtlarını ve kullanıcı verilerini korur.
-
-## Kodun akışı
-
-| Dosya | Görevi |
-| --- | --- |
-| `src/App.tsx`, `src/Account.tsx`, `src/Discussion.tsx`, `src/Community.tsx` | Katalog ve hesap ekranları, yorumlar ve sohbet |
-| `src/api.ts` | Tarayıcıdan API’ye JSON isteği gönderir ve hata yanıtlarını okur |
-| `server/index.mjs` | HTTP sunucusu, ortak kontroller ve üretim derlemesinin sunulması |
-| `server/auth.mjs` | Kayıt, giriş ve çıkış. Şifreler tuzlu scrypt özeti olarak saklanır. Çerezdeki oturum belirtecinin özeti veritabanında 7 gün tutulur |
-| `server/catalog.mjs` | Katalog, favoriler, yorum ve 1–10 puan |
-| `server/social.mjs` | Arkadaşlık istekleri, mesajlar ve manga paylaşımı |
-| `server/schema.sql`, `shared/mangas.json` | MySQL şeması ve başlangıç kataloğu |
-
-**Favori örneği.** Kullanıcı kalbe bastığında React, `PUT /api/favorites/1` gönderir. Express oturumdan kullanıcıyı belirler ve `favorites` tablosuna `(user_id, manga_id)` kaydı yazar. Birleşik birincil anahtar aynı kaydın tekrar eklenmesini önler. Hesaba girişte bu tarayıcıda bekleyen misafir favorileri de hesaba aktarılır.
-
-```sql
-SELECT m.id, m.title, m.cover
-FROM favorites f
-JOIN mangas m ON m.id = f.manga_id
-WHERE f.user_id = ?
-ORDER BY f.created_at DESC;
-```
-
-**Puan ve yorumlar.** Bir kullanıcı her mangaya bir puan verir ve sonradan güncelleyebilir. Katalog gerçek oyların ortalamasını, henüz oy yoksa başlangıç puanını gösterir. Yorumlar herkese görünür ve sayfalar halinde yüklenir.
-
-**Arkadaşlık ve sohbet.** İki hesap için kimlikler küçükten büyüğe sıralanır ve tek arkadaşlık kaydı kullanılır. İsteği alan kullanıcı kabul edince sohbet açılır. Mesaj metni ve isteğe bağlı manga kimliği MySQL’de saklanır. Sohbet açıkken tarayıcı her dört saniyede bir yeni mesajları alır. Eski mesajlar sayfalar halinde açılır.
-
-**Katalog yönetimi.** İlk veri `shared/mangas.json` dosyasından gelir. Tam sürüm kataloğu MySQL’den okur. Yönetim paneli sonraki aşama.
-
-## Tam sürüm ve GitHub Pages
-
-Sunucuda `npm ci`, `npm run db:setup`, `npm run build` ve `npm start` çalıştır. Express hem derlenmiş React uygulamasını hem API’yi aynı adreste sunar. Canlıda HTTPS sağlayan reverse proxy kullan ve `NODE_ENV=production` ayarla. Proxy aynı makinede çalışıyorsa `TRUST_PROXY=loopback` ayarı kullanılabilir. MySQL bağlantı bilgilerini sunucudaki `.env` dosyasında tut.
-
-Mevcut GitHub Actions akışı `npm run build:pages` ile statik bir katalog önizlemesi yayınlar. Bu önizlemenin favorileri tarayıcıda tutulur. Hesap ve sosyal özellikler için Express ve MySQL çalışan tam sürüm gerekir.
+`Dockerfile` önce React uygulamasını (`npm run build`) derler, ardından `Kage95.Api` uygulamasını yayınlar ve tek konteynerde hem statik arayüzü hem API’yi sunar (`railway.toml` ile Railway uyumlu). GitHub Actions üzerindeki `deploy-pages.yml` ise isteğe bağlı statik katalog önizlemesi yayınlar.
