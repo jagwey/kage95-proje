@@ -23,8 +23,19 @@ export function Modal({ children, label, close, className = '' }: {
   )
 }
 
-export function Account({ close, signedIn }: { close: () => void; signedIn: (user: User) => Promise<void> }) {
-  const [register, setRegister] = useState(false)
+export function Account({
+  close,
+  signedIn,
+  initialRegister = false,
+  initialApplyAsAuthor = false,
+}: {
+  close: () => void
+  signedIn: (user: User) => Promise<void>
+  initialRegister?: boolean
+  initialApplyAsAuthor?: boolean
+}) {
+  const [register, setRegister] = useState(initialRegister)
+  const [applyAsAuthor, setApplyAsAuthor] = useState(initialApplyAsAuthor)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const label = register ? 'Kayıt ol' : 'Giriş yap'
@@ -34,7 +45,19 @@ export function Account({ close, signedIn }: { close: () => void; signedIn: (use
     setBusy(true)
     setError('')
     try {
-      const body = Object.fromEntries(new FormData(event.currentTarget))
+      const raw = Object.fromEntries(new FormData(event.currentTarget))
+      const body = register
+        ? {
+            firstName: String(raw.firstName ?? ''),
+            lastName: String(raw.lastName ?? ''),
+            email: String(raw.email ?? ''),
+            username: String(raw.username ?? ''),
+            password: String(raw.password ?? ''),
+            applyAsAuthor,
+            applicationMessage: applyAsAuthor ? String(raw.applicationMessage ?? '') : null,
+            portfolioUrl: applyAsAuthor ? (String(raw.portfolioUrl ?? '').trim() || null) : null,
+          }
+        : raw
       const { user } = await api<{ user: User }>(register ? '/auth/register' : '/auth/login', 'POST', body)
       await signedIn(user)
     } catch (error) {
@@ -61,8 +84,50 @@ export function Account({ close, signedIn }: { close: () => void; signedIn: (use
           minLength={register ? 10 : undefined} maxLength={128} required />
           {register && <small>En az 10 karakter</small>}
         </label>
+        {register && (
+          <div className="author-apply-box stack">
+            <label className="author-apply-toggle">
+              <input
+                type="checkbox"
+                checked={applyAsAuthor}
+                onChange={(e) => setApplyAsAuthor(e.target.checked)}
+              />
+              <span>
+                <strong>Yazar olarak başvurmak istiyorum</strong>
+                <small className="muted">Hesabın hemen açılır; onaylanınca manga ve bölüm ekleyebilirsin.</small>
+              </span>
+            </label>
+            {applyAsAuthor && (
+              <>
+                <label>
+                  Başvuru notu / kendini tanıt
+                  <textarea
+                    name="applicationMessage"
+                    minLength={10}
+                    maxLength={600}
+                    rows={3}
+                    placeholder="Çizim/çeviri/hikâye tecrüben ve KAGE95'te neler paylaşmak istediğin…"
+                    required
+                  />
+                  <small>10–600 karakter</small>
+                </label>
+                <label>
+                  Portföy / örnek çalışma linki (isteğe bağlı)
+                  <input
+                    name="portfolioUrl"
+                    type="url"
+                    maxLength={300}
+                    placeholder="https://..."
+                  />
+                </label>
+              </>
+            )}
+          </div>
+        )}
         {error && <p role="alert" className="error">{error}</p>}
-        <button type="submit" className="primary" disabled={busy}>{busy ? 'Bekle…' : label}</button>
+        <button type="submit" className="primary" disabled={busy}>
+          {busy ? 'Bekle…' : register && applyAsAuthor ? 'Kayıt ol ve Başvur' : label}
+        </button>
       </form>
       <button type="button" className="secondary account-switch" disabled={busy}
         onClick={() => { setRegister(!register); setError('') }}>{register ? 'Giriş yap' : 'Hesap oluştur'}</button>

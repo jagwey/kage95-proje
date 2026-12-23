@@ -154,5 +154,49 @@ public static class CatalogSeeder
 
             await db.SaveChangesAsync();
         }
+
+        // 5. Seed a welcome pinned forum announcement if the forum is completely empty
+        if (!await db.ForumTopics.AnyAsync())
+        {
+            var owner = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Role == UserRoles.Admin)
+                ?? await db.Users.AsNoTracking().FirstOrDefaultAsync();
+            if (owner != null)
+            {
+                var now = DateTime.UtcNow;
+                db.ForumTopics.Add(new ForumTopic
+                {
+                    Category = "duyuru",
+                    Title = "KAGE95 Topluluk Forumu Açıldı!",
+                    Body = "Hoş geldiniz! Dojo'da sohbet edebilir, Seri Sohbeti ve Bölüm Tartışması kategorilerinde mangaları konuşabilir, Teoriler'de tahminlerinizi paylaşabilirsiniz. Spoiler içeren kısımlar için ||spoiler metni|| kullanmayı unutmayın.",
+                    UserId = owner.Id,
+                    IsPinned = true,
+                    IsLocked = false,
+                    IsSpoiler = false,
+                    CreatedAt = now,
+                    LastActivityAt = now
+                });
+                await db.SaveChangesAsync();
+            }
+        }
+
+        // 6. Seed an initial active site announcement if none exists
+        if (!await db.SiteAnnouncements.AnyAsync())
+        {
+            var owner = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Role == UserRoles.Admin)
+                ?? await db.Users.AsNoTracking().FirstOrDefaultAsync();
+            if (owner != null)
+            {
+                db.SiteAnnouncements.Add(new SiteAnnouncement
+                {
+                    Title = "KAGE95 v2 Güncellemesi Yayında",
+                    Body = "Topluluk Forumu, Kişisel Koleksiyonlar, Sana Özel Öneriler ve yeni arayüz animasyonları aktif! İyi okumalar.",
+                    Variant = "promo",
+                    IsActive = true,
+                    CreatedByUserId = owner.Id,
+                    CreatedAt = DateTime.UtcNow
+                });
+                await db.SaveChangesAsync();
+            }
+        }
     }
 }

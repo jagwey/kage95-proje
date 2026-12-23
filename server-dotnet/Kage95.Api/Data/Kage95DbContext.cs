@@ -24,6 +24,14 @@ public class Kage95DbContext(DbContextOptions<Kage95DbContext> options) : DbCont
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<UserBadge> UserBadges => Set<UserBadge>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+    public DbSet<ForumTopic> ForumTopics => Set<ForumTopic>();
+    public DbSet<ForumReply> ForumReplies => Set<ForumReply>();
+    public DbSet<ForumTopicLike> ForumTopicLikes => Set<ForumTopicLike>();
+    public DbSet<ForumReplyLike> ForumReplyLikes => Set<ForumReplyLike>();
+    public DbSet<SiteAnnouncement> SiteAnnouncements => Set<SiteAnnouncement>();
+    public DbSet<UserCollection> UserCollections => Set<UserCollection>();
+    public DbSet<UserCollectionItem> UserCollectionItems => Set<UserCollectionItem>();
+    public DbSet<RoleApplication> RoleApplications => Set<RoleApplication>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -272,6 +280,133 @@ public class Kage95DbContext(DbContextOptions<Kage95DbContext> options) : DbCont
             e.Property(x => x.CreatedAt).HasColumnName("created_at").HasColumnType("timestamp").HasDefaultValueSql("CURRENT_TIMESTAMP");
             e.HasIndex(x => x.CreatedAt);
             e.HasOne(x => x.Actor).WithMany().HasForeignKey(x => x.ActorId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<ForumTopic>(e =>
+        {
+            e.ToTable("forum_topics");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").HasColumnType("int unsigned").ValueGeneratedOnAdd();
+            e.Property(x => x.Category).HasColumnName("category").HasMaxLength(24).IsRequired();
+            e.Property(x => x.Title).HasColumnName("title").HasMaxLength(120).IsRequired();
+            e.Property(x => x.Body).HasColumnName("body").HasMaxLength(3000).IsRequired();
+            e.Property(x => x.UserId).HasColumnName("user_id").HasColumnType("int unsigned");
+            e.Property(x => x.MangaId).HasColumnName("manga_id").HasColumnType("int unsigned");
+            e.Property(x => x.ChapterNumber).HasColumnName("chapter_number").HasColumnType("decimal(6,1)");
+            e.Property(x => x.IsSpoiler).HasColumnName("is_spoiler").HasDefaultValue(false);
+            e.Property(x => x.IsPinned).HasColumnName("is_pinned").HasDefaultValue(false);
+            e.Property(x => x.IsLocked).HasColumnName("is_locked").HasDefaultValue(false);
+            e.Property(x => x.ViewCount).HasColumnName("view_count").HasDefaultValue(0);
+            e.Property(x => x.AcceptedReplyId).HasColumnName("accepted_reply_id").HasColumnType("int unsigned");
+            e.Property(x => x.CreatedAt).HasColumnName("created_at").HasColumnType("timestamp").HasDefaultValueSql("CURRENT_TIMESTAMP");
+            e.Property(x => x.LastActivityAt).HasColumnName("last_activity_at").HasColumnType("timestamp").HasDefaultValueSql("CURRENT_TIMESTAMP");
+            e.Property(x => x.UpdatedAt).HasColumnName("updated_at").HasColumnType("timestamp");
+            e.HasIndex(x => new { x.Category, x.IsPinned, x.LastActivityAt });
+            e.HasIndex(x => x.LastActivityAt);
+            e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Manga).WithMany().HasForeignKey(x => x.MangaId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<ForumReply>(e =>
+        {
+            e.ToTable("forum_replies");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").HasColumnType("int unsigned").ValueGeneratedOnAdd();
+            e.Property(x => x.TopicId).HasColumnName("topic_id").HasColumnType("int unsigned");
+            e.Property(x => x.UserId).HasColumnName("user_id").HasColumnType("int unsigned");
+            e.Property(x => x.Body).HasColumnName("body").HasMaxLength(2000).IsRequired();
+            e.Property(x => x.IsSpoiler).HasColumnName("is_spoiler").HasDefaultValue(false);
+            e.Property(x => x.CreatedAt).HasColumnName("created_at").HasColumnType("timestamp").HasDefaultValueSql("CURRENT_TIMESTAMP");
+            e.Property(x => x.UpdatedAt).HasColumnName("updated_at").HasColumnType("timestamp");
+            e.HasIndex(x => new { x.TopicId, x.Id });
+            e.HasOne(x => x.Topic).WithMany(t => t.Replies).HasForeignKey(x => x.TopicId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ForumTopicLike>(e =>
+        {
+            e.ToTable("forum_topic_likes");
+            e.HasKey(x => new { x.TopicId, x.UserId });
+            e.Property(x => x.TopicId).HasColumnName("topic_id").HasColumnType("int unsigned");
+            e.Property(x => x.UserId).HasColumnName("user_id").HasColumnType("int unsigned");
+            e.Property(x => x.CreatedAt).HasColumnName("created_at").HasColumnType("timestamp").HasDefaultValueSql("CURRENT_TIMESTAMP");
+            e.HasOne(x => x.Topic).WithMany(t => t.Likes).HasForeignKey(x => x.TopicId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ForumReplyLike>(e =>
+        {
+            e.ToTable("forum_reply_likes");
+            e.HasKey(x => new { x.ReplyId, x.UserId });
+            e.Property(x => x.ReplyId).HasColumnName("reply_id").HasColumnType("int unsigned");
+            e.Property(x => x.UserId).HasColumnName("user_id").HasColumnType("int unsigned");
+            e.Property(x => x.CreatedAt).HasColumnName("created_at").HasColumnType("timestamp").HasDefaultValueSql("CURRENT_TIMESTAMP");
+            e.HasOne(x => x.Reply).WithMany(r => r.Likes).HasForeignKey(x => x.ReplyId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<SiteAnnouncement>(e =>
+        {
+            e.ToTable("site_announcements");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").HasColumnType("int unsigned").ValueGeneratedOnAdd();
+            e.Property(x => x.Title).HasColumnName("title").HasMaxLength(120).IsRequired();
+            e.Property(x => x.Body).HasColumnName("body").HasMaxLength(400).IsRequired();
+            e.Property(x => x.Variant).HasColumnName("variant").HasMaxLength(16).HasDefaultValue("info");
+            e.Property(x => x.IsActive).HasColumnName("is_active").HasDefaultValue(true);
+            e.Property(x => x.CreatedByUserId).HasColumnName("created_by_user_id").HasColumnType("int unsigned");
+            e.Property(x => x.CreatedAt).HasColumnName("created_at").HasColumnType("timestamp").HasDefaultValueSql("CURRENT_TIMESTAMP");
+            e.HasIndex(x => new { x.IsActive, x.CreatedAt });
+            e.HasOne(x => x.CreatedBy).WithMany().HasForeignKey(x => x.CreatedByUserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<UserCollection>(e =>
+        {
+            e.ToTable("user_collections");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").HasColumnType("int unsigned").ValueGeneratedOnAdd();
+            e.Property(x => x.UserId).HasColumnName("user_id").HasColumnType("int unsigned");
+            e.Property(x => x.Title).HasColumnName("title").HasMaxLength(80).IsRequired();
+            e.Property(x => x.Description).HasColumnName("description").HasMaxLength(320).HasDefaultValue(string.Empty);
+            e.Property(x => x.IsPublic).HasColumnName("is_public").HasDefaultValue(true);
+            e.Property(x => x.CreatedAt).HasColumnName("created_at").HasColumnType("timestamp").HasDefaultValueSql("CURRENT_TIMESTAMP");
+            e.Property(x => x.UpdatedAt).HasColumnName("updated_at").HasColumnType("timestamp").HasDefaultValueSql("CURRENT_TIMESTAMP");
+            e.HasIndex(x => new { x.UserId, x.UpdatedAt });
+            e.HasIndex(x => new { x.IsPublic, x.UpdatedAt });
+            e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<UserCollectionItem>(e =>
+        {
+            e.ToTable("user_collection_items");
+            e.HasKey(x => new { x.CollectionId, x.MangaId });
+            e.Property(x => x.CollectionId).HasColumnName("collection_id").HasColumnType("int unsigned");
+            e.Property(x => x.MangaId).HasColumnName("manga_id").HasColumnType("int unsigned");
+            e.Property(x => x.Note).HasColumnName("note").HasMaxLength(160).HasDefaultValue(string.Empty);
+            e.Property(x => x.SortOrder).HasColumnName("sort_order").HasDefaultValue(0);
+            e.Property(x => x.AddedAt).HasColumnName("added_at").HasColumnType("timestamp").HasDefaultValueSql("CURRENT_TIMESTAMP");
+            e.HasOne(x => x.Collection).WithMany(c => c.Items).HasForeignKey(x => x.CollectionId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Manga).WithMany().HasForeignKey(x => x.MangaId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<RoleApplication>(e =>
+        {
+            e.ToTable("role_applications");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").HasColumnType("int unsigned").ValueGeneratedOnAdd();
+            e.Property(x => x.UserId).HasColumnName("user_id").HasColumnType("int unsigned");
+            e.Property(x => x.RequestedRole).HasColumnName("requested_role").HasMaxLength(20).IsRequired();
+            e.Property(x => x.Message).HasColumnName("message").HasMaxLength(600).IsRequired();
+            e.Property(x => x.PortfolioUrl).HasColumnName("portfolio_url").HasMaxLength(300);
+            e.Property(x => x.Status).HasColumnName("status").HasMaxLength(20).HasDefaultValue(ApplicationStatuses.Pending).IsRequired();
+            e.Property(x => x.ReviewedByUserId).HasColumnName("reviewed_by_user_id").HasColumnType("int unsigned");
+            e.Property(x => x.ReviewNote).HasColumnName("review_note").HasMaxLength(300);
+            e.Property(x => x.CreatedAt).HasColumnName("created_at").HasColumnType("timestamp").HasDefaultValueSql("CURRENT_TIMESTAMP");
+            e.Property(x => x.ReviewedAt).HasColumnName("reviewed_at").HasColumnType("timestamp");
+            e.HasIndex(x => new { x.UserId, x.RequestedRole, x.Status });
+            e.HasIndex(x => new { x.Status, x.CreatedAt });
+            e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.ReviewedByUser).WithMany().HasForeignKey(x => x.ReviewedByUserId).OnDelete(DeleteBehavior.SetNull);
         });
     }
 }

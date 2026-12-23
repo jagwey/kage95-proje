@@ -1,29 +1,50 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
-import { Award, KeyRound, LogOut, Shield, Trophy, Upload, User as UserIcon } from 'lucide-react'
+import { Award, KeyRound, LogOut, PenTool, Shield, Trophy, Upload, User as UserIcon } from 'lucide-react'
 import {
   api,
+  canManageCatalog,
   errorText,
   formatDate,
-  isStaff,
   mediaUrl,
   roleLabel,
   uploadImage,
+  type ApplicationRole,
   type MyProfile,
+  type RoleApplication,
   type User,
 } from './api'
+
+const statusLabels: Record<RoleApplication['status'], string> = {
+  pending: '⏳ İnceleniyor',
+  approved: '✅ Onaylandı',
+  rejected: '❌ Reddedildi',
+}
 
 export function Profile({
   user,
   onUserUpdated,
   onLoggedOut,
   onNavigate,
+  scrollToApplications,
+  preferredApplicationRole,
+  onScrolledToApplications,
 }: {
   user: User
   onUserUpdated: (updated: User) => void
   onLoggedOut: () => void
   onNavigate: (page: 'reading' | 'leaderboard' | 'admin' | 'favorites') => void
+  scrollToApplications?: boolean
+  preferredApplicationRole?: ApplicationRole
+  onScrolledToApplications?: () => void
 }) {
   const [profile, setProfile] = useState<MyProfile | null>(null)
+  const [applications, setApplications] = useState<RoleApplication[]>([])
+  const [appRole, setAppRole] = useState<ApplicationRole>(preferredApplicationRole ?? (user.role === 'author' ? 'moderator' : 'author'))
+  const [appMessage, setAppMessage] = useState('')
+  const [appPortfolio, setAppPortfolio] = useState('')
+  const [appBusy, setAppBusy] = useState(false)
+  const [appMsg, setAppMsg] = useState('')
+  const [appErr, setAppErr] = useState('')
   const [firstName, setFirstName] = useState(user.firstName)
   const [lastName, setLastName] = useState(user.lastName)
   const [bio, setBio] = useState(user.bio ?? '')
@@ -54,9 +75,53 @@ export function Profile({
     }
   }
 
+  async function loadApplications() {
+    try {
+      setApplications(await api<RoleApplication[]>('/applications/mine'))
+    } catch { /* ignore */ }
+  }
+
   useEffect(() => {
     void loadProfile()
+    void loadApplications()
   }, [user.id])
+
+  useEffect(() => {
+    if (preferredApplicationRole) setAppRole(preferredApplicationRole)
+  }, [preferredApplicationRole])
+
+  useEffect(() => {
+    if (!scrollToApplications) return
+    const timer = window.setTimeout(() => {
+      document.getElementById('role-applications')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      onScrolledToApplications?.()
+    }, 150)
+    return () => window.clearTimeout(timer)
+  }, [scrollToApplications, profile, onScrolledToApplications])
+
+  async function submitApplication(event: FormEvent) {
+    event.preventDefault()
+    setAppBusy(true)
+    setAppErr('')
+    setAppMsg('')
+    try {
+      await api<RoleApplication>('/applications', 'POST', {
+        requestedRole: appRole,
+        message: appMessage,
+        portfolioUrl: appPortfolio.trim() || null,
+      })
+      setAppMessage('')
+      setAppPortfolio('')
+      setAppMsg(appRole === 'author'
+        ? 'Yazarlık başvurun alındı! Yönetici incelemesinden sonra bildirim alacaksın.'
+        : 'Moderatörlük başvurun alındı! Yönetici incelemesinden sonra bildirim alacaksın.')
+      await loadApplications()
+    } catch (err) {
+      setAppErr(errorText(err))
+    } finally {
+      setAppBusy(false)
+    }
+  }
 
   async function saveProfile(event: FormEvent) {
     event.preventDefault()
@@ -145,9 +210,9 @@ export function Profile({
           <button className="secondary" onClick={() => onNavigate('reading')}>Okuma Listem</button>
           <button className="secondary" onClick={() => onNavigate('favorites')}>Favorilerim</button>
           <button className="secondary" onClick={() => onNavigate('leaderboard')}><Trophy size={15} /> Liderlik</button>
-          {isStaff(user) && (
+          {canManageCatalog(user) && (
             <button className="primary" onClick={() => onNavigate('admin')}>
-              <Shield size={15} /> {user.role === 'admin' ? 'Admin Paneli' : 'Mod Paneli'}
+              <Shield size={15} /> {user.role === 'admin' ? 'Admin Paneli' : user.role === 'moderator' ? 'Mod Paneli' : 'Yazar Paneli'}
             </button>
           )}
         </div>
@@ -212,6 +277,96 @@ export function Profile({
                 </div>
               ))}
             </div>
+          </section>
+
+          <section id="role-applications" className="community-panel stack">
+            <div className="friend-row">
+              <h3 className="inline-title"><PenTool size={19} /> Ekip & Rol Başvuruları</h3>
+              <button type="button" className="secondary compact-btn" onClick={() => void loadApplications()}>Yenile</button>
+            </div>
+            <p className="muted">
+              <strong>Yazar</strong> olarak manga ve bölüm ekleyebilir, <strong>Moderatör</strong> olarak topluluk ve içerik düzenini koruyabilirsin.
+            </p>
+
+            {user.role === 'admin' ? (
+              <p className="muted">Admin hesabı zaten tüm yetkilere sahip. Gelen başvuruları Admin Panelindeki <strong>Başvurular</strong> sekmesinden yönetebilirsin.</p>
+            ) : (
+              <div className="leaderboard-grid">
+                <form className="stack" onSubmit={submitApplication}>
+                  <label>
+                    Başvurmak istediğin rol
+                    <select value={appRole} onChange={(e) => setAppRole(e.target.value as ApplicationRole)}>
+                      {user.role === 'user' && <option value="author">Yazar (Manga & bölüm ekleme)</option>}
+                      {(user.role === 'user' || user.role === 'author') && <option value="moderator">Moderatör (Topluluk & içerik moderasyonu)</option>}
+                    </select>
+                  </label>
+                  <label>
+                    Başvuru notu / deneyimin
+                    <textarea
+                      rows={3}
+                      minLength={10}
+                      maxLength={600}
+                      value={appMessage}
+                      onChange={(e) => setAppMessage(e.target.value)}
+                      placeholder="Neden bu rolü istiyorsun? Tecrüben veya paylaşmak istediğin çalışmalar…"
+                      required
+                    />
+                  </label>
+                  <label>
+                    Portföy / örnek çalışma linki (isteğe bağlı)
+                    <input
+                      type="url"
+                      maxLength={300}
+                      value={appPortfolio}
+                      onChange={(e) => setAppPortfolio(e.target.value)}
+                      placeholder="https://..."
+                    />
+                  </label>
+                  {appErr && <p role="alert" className="error">{appErr}</p>}
+                  {appMsg && <p role="status" className="success-text">{appMsg}</p>}
+                  <button
+                    className="primary align-start"
+                    disabled={appBusy || user.role === 'moderator'}>
+                    {appBusy ? 'Gönderiliyor…' : user.role === 'moderator' ? 'Zaten Moderatörsün' : 'Başvuru Gönder'}
+                  </button>
+                </form>
+
+                <div className="stack">
+                  <h4>Başvurularım ({applications.length})</h4>
+                  {applications.length === 0 ? (
+                    <p className="muted">Henüz gönderdiğin bir başvuru yok.</p>
+                  ) : (
+                    <div className="rules-list">
+                      {applications.map((item) => (
+                        <div key={item.id} className="app-card">
+                          <div className="friend-row">
+                            <span className={`role-badge role-${item.requestedRole}`}>
+                              {item.requestedRole === 'author' ? 'YAZAR' : 'MOD'}
+                            </span>
+                            <span className={`status-pill status-${item.status}`}>
+                              {statusLabels[item.status]}
+                            </span>
+                          </div>
+                          <p>{item.message}</p>
+                          {item.portfolioUrl && (
+                            <small>
+                              <a href={item.portfolioUrl} target="_blank" rel="noreferrer">{item.portfolioUrl}</a>
+                            </small>
+                          )}
+                          <small className="muted">
+                            Gönderim: {formatDate(item.createdAt)}
+                            {item.reviewedAt ? ` · Karar: ${formatDate(item.reviewedAt)}` : ''}
+                          </small>
+                          {item.reviewNote && (
+                            <small className="app-review-note">Yönetici notu: {item.reviewNote}</small>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           </section>
 
           <div className="leaderboard-grid">

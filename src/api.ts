@@ -1,4 +1,22 @@
-export type UserRole = 'user' | 'moderator' | 'admin'
+export type UserRole = 'user' | 'author' | 'moderator' | 'admin'
+export type ApplicationRole = 'author' | 'moderator'
+export type ApplicationStatus = 'pending' | 'approved' | 'rejected'
+
+export type RoleApplication = {
+  id: number
+  userId: number
+  username: string
+  fullName: string
+  currentRole: UserRole
+  requestedRole: ApplicationRole
+  message: string
+  portfolioUrl: string | null
+  status: ApplicationStatus
+  reviewedByUsername: string | null
+  reviewNote: string | null
+  createdAt: string
+  reviewedAt: string | null
+}
 export type ReadingStatus = 'reading' | 'completed' | 'plan_to_read' | 'dropped'
 export type MangaSort = 'default' | 'rating' | 'year' | 'chapters' | 'title'
 
@@ -223,6 +241,131 @@ export type AuditLog = {
   createdAt: string
 }
 
+export type ForumCategory = {
+  key: string
+  name: string
+  kanji: string
+  description: string
+  staffOnly: boolean
+  topicCount: number
+}
+
+export type ForumAuthor = {
+  id: number
+  username: string
+  role: UserRole
+  avatarUrl: string | null
+  level: number
+  title: string
+}
+
+export type ForumTopicSummary = {
+  id: number
+  category: string
+  title: string
+  excerpt: string
+  mangaId: number | null
+  mangaTitle: string | null
+  mangaCover: string | null
+  chapterNumber: number | null
+  isSpoiler: boolean
+  spoilerAutoUnlocked: boolean
+  isPinned: boolean
+  isLocked: boolean
+  viewCount: number
+  acceptedReplyId: number | null
+  replyCount: number
+  likeCount: number
+  likedByMe: boolean
+  createdAt: string
+  lastActivityAt: string
+  updatedAt: string | null
+  author: ForumAuthor
+}
+
+export type ForumReply = {
+  id: number
+  topicId: number
+  body: string
+  isSpoiler: boolean
+  likeCount: number
+  likedByMe: boolean
+  createdAt: string
+  updatedAt: string | null
+  author: ForumAuthor
+}
+
+export type ForumTopicDetail = Omit<ForumTopicSummary, 'excerpt'> & {
+  body: string
+  replies: ForumReply[]
+}
+
+export type ForumListResponse = {
+  categories: ForumCategory[]
+  topics: ForumTopicSummary[]
+  hasMore: boolean
+}
+
+export type SiteAnnouncement = {
+  id: number
+  title: string
+  body: string
+  variant: 'info' | 'warning' | 'promo'
+  isActive: boolean
+  createdAt: string
+}
+
+export type CollectionOwner = {
+  id: number
+  username: string
+  role: UserRole
+  avatarUrl: string | null
+  level: number
+  title: string
+}
+
+export type CollectionItem = {
+  mangaId: number
+  mangaTitle: string
+  mangaCover: string
+  rating: number
+  chapters: number
+  note: string
+  addedAt: string
+}
+
+export type UserCollection = {
+  id: number
+  title: string
+  description: string
+  isPublic: boolean
+  createdAt: string
+  updatedAt: string
+  owner: CollectionOwner
+  items: CollectionItem[]
+}
+
+export type RecommendedManga = {
+  manga: {
+    id: number
+    title: string
+    japaneseTitle: string
+    author: string
+    genres: string[]
+    summary: string
+    cover: string
+    status: string
+    rating: number
+    ratingCount: number
+    chapters: number
+    uploadedChapters: number
+    year: number
+    views: string
+    accent: string
+  }
+  reason: string
+}
+
 export type ActionResult = { pointsEarned?: number }
 
 export class ApiError extends Error {
@@ -302,11 +445,16 @@ export function mediaUrl(path: string | null | undefined): string {
 export function roleLabel(role: UserRole): string {
   if (role === 'admin') return 'ADMIN'
   if (role === 'moderator') return 'MOD'
+  if (role === 'author') return 'YAZAR'
   return ''
 }
 
 export function isStaff(user: User | null): boolean {
   return user?.role === 'admin' || user?.role === 'moderator'
+}
+
+export function canManageCatalog(user: User | null): boolean {
+  return user?.role === 'admin' || user?.role === 'moderator' || user?.role === 'author'
 }
 
 export const readingStatusLabels: Record<ReadingStatus, string> = {

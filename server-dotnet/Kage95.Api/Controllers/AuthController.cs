@@ -18,7 +18,8 @@ namespace Kage95.Api.Controllers;
 public partial class AuthController(
     Kage95DbContext db,
     PasswordService passwords,
-    PointsService points
+    PointsService points,
+    EngagementService engagement
 ) : ControllerBase
 {
     private static readonly TimeSpan SessionLifetime = TimeSpan.FromDays(7);
@@ -60,6 +61,18 @@ public partial class AuthController(
         if (password.Length is < 10 or > 128)
             throw new ApiException(400, "Şifre 10–128 karakter olmalı.");
 
+        string? appMessage = null;
+        string? portfolioUrl = null;
+        if (input.ApplyAsAuthor)
+        {
+            appMessage = (input.ApplicationMessage ?? "").Trim();
+            if (appMessage.Length is < 10 or > 600)
+                throw new ApiException(400, "Yazar başvuru notu 10–600 karakter olmalı.");
+            portfolioUrl = string.IsNullOrWhiteSpace(input.PortfolioUrl) ? null : input.PortfolioUrl.Trim();
+            if (portfolioUrl is not null && (portfolioUrl.Length > 300 || !Uri.TryCreate(portfolioUrl, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")))
+                throw new ApiException(400, "Portföy bağlantısı geçerli bir http/https adresi olmalı (en fazla 300 karakter).");
+        }
+
         var exists = await db.Users.AsNoTracking()
             .AnyAsync(u => u.Email == email || u.Username == username);
         if (exists)
@@ -84,6 +97,31 @@ public partial class AuthController(
         catch (DbUpdateException)
         {
             throw new ApiException(409, "Bu e-posta veya kullanıcı adı zaten kullanılıyor.");
+        }
+
+        if (input.ApplyAsAuthor && appMessage is not null)
+        {
+            db.RoleApplications.Add(new RoleApplication
+            {
+                UserId = user.Id,
+                RequestedRole = ApplicationTypes.Author,
+                Message = appMessage,
+                PortfolioUrl = portfolioUrl,
+                Status = ApplicationStatuses.Pending,
+                CreatedAt = DateTime.UtcNow
+            });
+            await db.SaveChangesAsync();
+
+            var adminIds = await db.Users.AsNoTracking()
+                .Where(u => u.Role == UserRoles.Admin && u.Id != user.Id)
+                .Select(u => u.Id)
+                .ToListAsync();
+            foreach (var adminId in adminIds)
+            {
+                await engagement.NotifyAsync(adminId, "application",
+                    "Yeni Yazar Başvurusu",
+                    $"@{user.Username} kayıt sırasında yazar başvurusu gönderdi.");
+            }
         }
 
         await StartSessionAsync(user.Id);

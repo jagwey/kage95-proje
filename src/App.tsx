@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowUpDown, BookOpen, Eye, Heart, Search, Shield, Sparkles, Star, Trophy } from 'lucide-react'
+import { ArrowUpDown, BookOpen, Eye, Heart, Layers, Megaphone, MessageSquare, Search, Shield, Sparkles, Star, Trophy, X } from 'lucide-react'
 import { Account, Modal } from './Account'
 import { Admin } from './Admin'
+import { Collections } from './Collections'
 import { Community } from './Community'
 import { Discussion } from './Discussion'
+import { Forum } from './Forum'
 import { Leaderboard } from './Leaderboard'
 import { NotificationsBell } from './NotificationsBell'
 import { Profile } from './Profile'
@@ -11,21 +13,24 @@ import { PublicProfileModal } from './PublicProfileModal'
 import { Reader } from './Reader'
 import {
   api,
+  canManageCatalog,
   errorText,
-  isStaff,
   mediaUrl,
   readingStatusLabels,
   roleLabel,
   subscribePoints,
+  type ApplicationRole,
   type ChapterSummary,
   type MangaSort,
   type ReadingListItem,
   type ReadingStatus,
+  type RecommendedManga,
+  type SiteAnnouncement,
   type User,
 } from './api'
 import { demoMangas, type Manga } from './data'
 
-type Page = 'all' | 'favorites' | 'reading' | 'leaderboard' | 'community' | 'profile' | 'admin'
+type Page = 'all' | 'favorites' | 'reading' | 'collections' | 'forum' | 'leaderboard' | 'community' | 'profile' | 'admin'
 const demo = import.meta.env.MODE === 'pages'
 const guestKey = 'kage95-favorites'
 
@@ -55,12 +60,25 @@ function App() {
   const [readingDraftStatus, setReadingDraftStatus] = useState<ReadingStatus>('reading')
   const [readingDraftChapter, setReadingDraftChapter] = useState('1')
   const [savingReading, setSavingReading] = useState(false)
+  const [announcements, setAnnouncements] = useState<SiteAnnouncement[]>([])
+  const [dismissedAnnouncementIds, setDismissedAnnouncementIds] = useState<number[]>(() => {
+    try {
+      const raw = JSON.parse(sessionStorage.getItem('kage95-dismissed-banners') ?? '[]')
+      return Array.isArray(raw) ? raw.filter((n) => Number.isInteger(n)) : []
+    } catch {
+      return []
+    }
+  })
+  const [recommendations, setRecommendations] = useState<RecommendedManga[]>([])
 
   const [loading, setLoading] = useState(!demo)
   const [catalogError, setCatalogError] = useState('')
   const [error, setError] = useState('')
   const [toastPoints, setToastPoints] = useState<number | null>(null)
   const [showAccount, setShowAccount] = useState(false)
+  const [accountOptions, setAccountOptions] = useState<{ register?: boolean; applyAsAuthor?: boolean }>({})
+  const [scrollToApps, setScrollToApps] = useState(false)
+  const [preferredAppRole, setPreferredAppRole] = useState<ApplicationRole>('author')
   const [checkingSession, setCheckingSession] = useState(!demo)
   const [savingAccount, setSavingAccount] = useState(false)
   const [savingFavorite, setSavingFavorite] = useState(false)
@@ -89,6 +107,8 @@ function App() {
   useEffect(() => {
     if (demo) return
     void refreshCatalog()
+    void refreshAnnouncements()
+    void refreshRecommendations()
     let active = true
     api<{ user: User | null }>('/auth/me').then(async ({ user }) => {
       if (active && user) {
@@ -100,6 +120,7 @@ function App() {
         if (active) {
           setAccount({ user, favorites: favs })
           setReadingList(rlist)
+          void refreshRecommendations()
         }
       }
     }).catch((error) => { if (active) setError(errorText(error)) })
@@ -136,7 +157,28 @@ function App() {
 
   async function refreshReadingList() {
     if (!user || demo) return
-    try { setReadingList(await api<ReadingListItem[]>('/reading-list')) } catch { /* ignore */ }
+    try {
+      setReadingList(await api<ReadingListItem[]>('/reading-list'))
+      void refreshRecommendations()
+    } catch { /* ignore */ }
+  }
+
+  async function refreshAnnouncements() {
+    if (demo) return
+    try { setAnnouncements(await api<SiteAnnouncement[]>('/announcements/active')) } catch { /* ignore */ }
+  }
+
+  async function refreshRecommendations() {
+    if (demo) return
+    try { setRecommendations(await api<RecommendedManga[]>('/mangas/recommendations?limit=6')) } catch { /* ignore */ }
+  }
+
+  function dismissAnnouncement(id: number) {
+    setDismissedAnnouncementIds((prev) => {
+      const next = prev.includes(id) ? prev : [...prev, id]
+      try { sessionStorage.setItem('kage95-dismissed-banners', JSON.stringify(next)) } catch { /* ignore */ }
+      return next
+    })
   }
 
   async function signedIn(user: User) {
@@ -151,6 +193,7 @@ function App() {
       ])
       setAccount({ user, favorites })
       setReadingList(rlist)
+      void refreshRecommendations()
     } catch (error) {
       setError(errorText(error))
     } finally {
@@ -285,6 +328,17 @@ function App() {
     ? readingList
     : readingList.filter((item) => item.status === readingFilter)
 
+  function openApplicationShortcut(targetRole: ApplicationRole) {
+    if (user) {
+      setPreferredAppRole(targetRole)
+      setScrollToApps(true)
+      setPage('profile')
+      return
+    }
+    setAccountOptions(targetRole === 'author' ? { register: true, applyAsAuthor: true } : { register: true, applyAsAuthor: false })
+    setShowAccount(true)
+  }
+
   const favoriteDisabled = checkingSession || savingFavorite || savingAccount || account?.favorites === null
   const showSearch = page === 'all' || page === 'favorites'
   const userBadge = user ? roleLabel(user.role) : ''
@@ -303,6 +357,12 @@ function App() {
           {!demo && <button className={page === 'reading' ? 'active' : ''} onClick={() => setPage('reading')}>
             Listem ({readingList.length})
           </button>}
+          {!demo && <button className={page === 'collections' ? 'active' : ''} onClick={() => setPage('collections')}>
+            <Layers size={14} /> Koleksiyonlar
+          </button>}
+          {!demo && <button className={page === 'forum' ? 'active' : ''} onClick={() => setPage('forum')}>
+            <MessageSquare size={14} /> Forum
+          </button>}
           {!demo && <button className={page === 'leaderboard' ? 'active' : ''} onClick={() => setPage('leaderboard')}>
             <Trophy size={14} /> Liderlik
           </button>}
@@ -310,9 +370,9 @@ function App() {
             setShare(null)
             setPage('community')
           }}>Arkadaşlar</button>}
-          {!demo && isStaff(user) && (
+          {!demo && canManageCatalog(user) && (
             <button className={page === 'admin' ? 'active' : ''} onClick={() => setPage('admin')}>
-              <Shield size={14} /> {user?.role === 'admin' ? 'Admin' : 'Mod'}
+              <Shield size={14} /> {user?.role === 'admin' ? 'Admin' : user?.role === 'moderator' ? 'Mod' : 'Yazar'}
             </button>
           )}
         </nav>
@@ -350,11 +410,48 @@ function App() {
       </header>
 
       <main>
+        {!demo && announcements
+          .filter((a) => !dismissedAnnouncementIds.includes(a.id))
+          .slice(0, 1)
+          .map((banner) => (
+            <div key={banner.id} className={`site-banner banner-${banner.variant}`} role="region" aria-label="Site duyurusu">
+              <div className="site-banner-content">
+                <Megaphone size={16} />
+                <div>
+                  <strong>{banner.title}</strong>
+                  <span> · {banner.body}</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="site-banner-close"
+                onClick={() => dismissAnnouncement(banner.id)}
+                aria-label="Duyuruyu kapat">
+                <X size={15} />
+              </button>
+            </div>
+          ))}
         {error && <p role="alert" className="error">{error}</p>}
         {account?.favorites === null && !checkingSession && !savingAccount &&
           <button className="secondary" onClick={() => void reloadFavorites(account.user)}>Favorileri yeniden yükle</button>}
 
-        {page === 'leaderboard' ? (
+        {page === 'collections' ? (
+          <Collections
+            user={user}
+            mangas={mangas}
+            signIn={() => setShowAccount(true)}
+            onOpenUser={(u) => setViewingUsername(u)}
+            onOpenManga={(id) => { setPage('all'); setSelectedId(id) }}
+          />
+        ) : page === 'forum' ? (
+          <Forum
+            user={user}
+            mangas={mangas}
+            signIn={() => setShowAccount(true)}
+            onOpenUser={(u) => setViewingUsername(u)}
+            onOpenManga={(id) => { setPage('all'); setSelectedId(id) }}
+          />
+        ) : page === 'leaderboard' ? (
           <Leaderboard user={user} signIn={() => setShowAccount(true)} onOpenUser={(u) => setViewingUsername(u)} />
         ) : page === 'profile' ? (
           user ? (
@@ -363,6 +460,9 @@ function App() {
               onUserUpdated={(updated) => setAccount((cur) => cur ? { ...cur, user: updated } : cur)}
               onLoggedOut={clearSessionState}
               onNavigate={(target) => setPage(target)}
+              scrollToApplications={scrollToApps}
+              preferredApplicationRole={preferredAppRole}
+              onScrolledToApplications={() => setScrollToApps(false)}
             />
           ) : (
             <section className="community-panel stack">
@@ -372,12 +472,17 @@ function App() {
             </section>
           )
         ) : page === 'admin' ? (
-          user && isStaff(user) ? (
-            <Admin user={user} mangas={mangas} onCatalogChanged={refreshCatalog} />
+          user && canManageCatalog(user) ? (
+            <Admin
+              user={user}
+              mangas={mangas}
+              onCatalogChanged={refreshCatalog}
+              onAnnouncementsChanged={() => void refreshAnnouncements()}
+            />
           ) : (
             <section className="community-panel stack">
               <h2>Yetkisiz Erişim</h2>
-              <p className="muted">Bu panel sadece moderatör ve admin hesaplarına açıktır.</p>
+              <p className="muted">Bu panel sadece yazar, moderatör ve admin hesaplarına açıktır.</p>
             </section>
           )
         ) : page === 'reading' ? (
@@ -460,6 +565,40 @@ function App() {
                 </div>
               )}
             </section>
+
+            {page === 'all' && !demo && recommendations.length > 0 && (
+              <section className="rec-section" aria-label="Sana Özel Öneriler">
+                <div className="friend-row" style={{ marginBottom: 12 }}>
+                  <div>
+                    <p className="label">{user ? 'SENİN İÇİN SEÇTİKLERİMİZ' : 'ÖNE ÇIKANLAR'}</p>
+                    <h2 className="inline-title" style={{ margin: 0, fontSize: 22 }}>
+                      <Sparkles size={19} /> Sana Özel Öneriler
+                    </h2>
+                  </div>
+                </div>
+                <div className="rec-strip">
+                  {recommendations.map(({ manga: rec, reason }) => (
+                    <button
+                      key={rec.id}
+                      type="button"
+                      className="rec-card"
+                      onClick={() => setSelectedId(rec.id)}>
+                      <img src={mediaUrl(rec.cover)} alt={rec.title} />
+                      <div className="rec-card-body">
+                        <strong>{rec.title}</strong>
+                        <small className="rec-reason">{reason}</small>
+                        <div className="inline-form">
+                          <span className="cover-rating">
+                            <Star size={11} fill="currentColor" /> {rec.rating.toLocaleString('tr-TR')}
+                          </span>
+                          <small className="muted">{rec.uploadedChapters > 0 ? `${rec.uploadedChapters} bölüm` : `${rec.chapters} bölüm`}</small>
+                        </div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
 
             <section className="catalog">
               <div className="heading">
@@ -551,6 +690,23 @@ function App() {
           </>
         )}
       </main>
+
+      {!demo && (
+        <footer className="site-footer">
+          <div className="site-footer-brand">
+            <strong><span className="logo-kanji">影</span> KAGE95</strong>
+            <small className="muted">Topluluk odaklı manga kataloğu ve okuyucu platformu</small>
+          </div>
+          <div className="inline-form">
+            <button type="button" className="secondary compact-btn" onClick={() => openApplicationShortcut('author')}>
+              Yazar Ol
+            </button>
+            <button type="button" className="secondary compact-btn" onClick={() => openApplicationShortcut('moderator')}>
+              Moderatör Başvurusu
+            </button>
+          </div>
+        </footer>
+      )}
 
       {selected && !showAccount && activeChapterId === null && (
         <Modal label={selected.title} close={() => setSelectedId(null)} className="manga-dialog">
@@ -664,7 +820,14 @@ function App() {
         />
       )}
 
-      {showAccount && <Account close={() => setShowAccount(false)} signedIn={signedIn} />}
+      {showAccount && (
+        <Account
+          close={() => { setShowAccount(false); setAccountOptions({}) }}
+          signedIn={signedIn}
+          initialRegister={accountOptions.register}
+          initialApplyAsAuthor={accountOptions.applyAsAuthor}
+        />
+      )}
 
       {toastPoints !== null && (
         <div className="points-toast" role="status" aria-live="polite">

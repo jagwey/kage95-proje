@@ -3,12 +3,46 @@ namespace Kage95.Api.Data.Entities;
 public static class UserRoles
 {
     public const string User = "user";
+    public const string Author = "author";
     public const string Moderator = "moderator";
     public const string Admin = "admin";
 
-    public static readonly string[] All = [User, Moderator, Admin];
+    public static readonly string[] All = [User, Author, Moderator, Admin];
 
     public static bool IsStaff(string? role) => role is Admin or Moderator;
+    public static bool CanManageCatalog(string? role) => role is Admin or Moderator or Author;
+}
+
+public static class ApplicationStatuses
+{
+    public const string Pending = "pending";
+    public const string Approved = "approved";
+    public const string Rejected = "rejected";
+}
+
+public static class ApplicationTypes
+{
+    public const string Author = "author";
+    public const string Moderator = "moderator";
+
+    public static readonly string[] All = [Author, Moderator];
+}
+
+public class RoleApplication
+{
+    public uint Id { get; set; }
+    public uint UserId { get; set; }
+    public string RequestedRole { get; set; } = string.Empty;
+    public string Message { get; set; } = string.Empty;
+    public string? PortfolioUrl { get; set; }
+    public string Status { get; set; } = ApplicationStatuses.Pending;
+    public uint? ReviewedByUserId { get; set; }
+    public string? ReviewNote { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime? ReviewedAt { get; set; }
+
+    public User User { get; set; } = null!;
+    public User? ReviewedByUser { get; set; }
 }
 
 public class User

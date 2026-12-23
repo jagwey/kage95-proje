@@ -13,8 +13,13 @@ namespace Kage95.Api.Controllers;
 [ApiController]
 [Route("api")]
 [Tags("Catalog & Discussion")]
-public class CatalogController(Kage95DbContext db, PointsService points, EngagementService engagement) : ControllerBase
+public class CatalogController(Kage95DbContext db, PointsService points, EngagementService engagement, DiscoveryService discovery) : ControllerBase
 {
+    /// <summary>Kullanıcıya veya misafire özel kişiselleştirilmiş manga önerileri döner.</summary>
+    [HttpGet("mangas/recommendations")]
+    public async Task<ActionResult<List<RecommendedMangaDto>>> GetRecommendations([FromQuery] int limit = 6)
+        => Ok(await discovery.GetRecommendationsAsync(HttpContext.GetCurrentUser(), limit));
+
     /// <summary>Tüm manga kataloğunu gerçek puan ortalamasıyla döner. sort: default | rating | year | chapters | title.</summary>
     [HttpGet("mangas")]
     public async Task<ActionResult<List<MangaDto>>> GetMangas([FromQuery] string? sort = null)

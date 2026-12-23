@@ -90,7 +90,7 @@ public partial class AdminController(
         var admin = HttpContext.RequireAdmin();
         var newRole = (input.Role ?? "").Trim().ToLowerInvariant();
         if (!UserRoles.All.Contains(newRole))
-            throw new ApiException(400, "Geçerli roller: user, moderator, admin.");
+            throw new ApiException(400, "Geçerli roller: user, author, moderator, admin.");
 
         var target = await db.Users.FirstOrDefaultAsync(u => u.Id == id)
             ?? throw new ApiException(404, "Kullanıcı bulunamadı.");
@@ -217,11 +217,11 @@ public partial class AdminController(
 
     // ==================== MANGA & CHAPTER MANAGEMENT (ADMIN OR MODERATOR) ====================
 
-    /// <summary>Yeni manga ekler (Admin veya Moderatör).</summary>
+    /// <summary>Yeni manga ekler (Yazar, Moderatör veya Admin).</summary>
     [HttpPost("mangas")]
     public async Task<ActionResult<MangaDto>> CreateManga([FromBody] UpsertMangaRequest input)
     {
-        var staff = HttpContext.RequireStaff();
+        var staff = HttpContext.RequireCatalogEditor();
         ValidateMangaInput(input);
 
         var manga = new Manga
@@ -250,11 +250,11 @@ public partial class AdminController(
         ));
     }
 
-    /// <summary>Mevcut bir mangayı günceller (Admin veya Moderatör).</summary>
+    /// <summary>Mevcut bir mangayı günceller (Yazar, Moderatör veya Admin).</summary>
     [HttpPut("mangas/{id:int}")]
     public async Task<ActionResult<MangaDto>> UpdateManga(uint id, [FromBody] UpsertMangaRequest input)
     {
-        var staff = HttpContext.RequireStaff();
+        var staff = HttpContext.RequireCatalogEditor();
         ValidateMangaInput(input);
 
         var manga = await db.Mangas.FirstOrDefaultAsync(m => m.Id == id)
@@ -302,7 +302,7 @@ public partial class AdminController(
     [HttpPost("mangas/{mangaId:int}/chapters")]
     public async Task<ActionResult<ChapterSummaryDto>> CreateChapter(uint mangaId, [FromBody] CreateChapterRequest input)
     {
-        var staff = HttpContext.RequireStaff();
+        var staff = HttpContext.RequireCatalogEditor();
         var manga = await db.Mangas.FirstOrDefaultAsync(m => m.Id == mangaId)
             ?? throw new ApiException(404, "Manga bulunamadı.");
 
@@ -387,7 +387,7 @@ public partial class AdminController(
     [Consumes("multipart/form-data")]
     public async Task<ActionResult<UploadResultDto>> UploadImage(IFormFile file)
     {
-        HttpContext.RequireStaff();
+        HttpContext.RequireCatalogEditor();
         if (file is null || file.Length == 0)
             throw new ApiException(400, "Geçerli bir görsel dosyası seç.");
         if (file.Length > 10 * 1024 * 1024)

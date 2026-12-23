@@ -1,21 +1,24 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
-import { Ban, BookOpen, History, Plus, Shield, Trash2, Upload, Users, VolumeX } from 'lucide-react'
+import { Ban, BookOpen, CheckCircle2, ClipboardList, History, Megaphone, Plus, Shield, Trash2, Upload, Users, VolumeX, XCircle } from 'lucide-react'
 import {
   api,
   errorText,
   formatDate,
+  isStaff,
   roleLabel,
   uploadImage,
   type AdminStats,
   type AdminUser,
   type AuditLog,
   type ChapterSummary,
+  type RoleApplication,
+  type SiteAnnouncement,
   type User,
   type UserRole,
 } from './api'
 import type { Manga } from './data'
 
-type AdminTab = 'users' | 'mangas' | 'chapters' | 'audit'
+type AdminTab = 'users' | 'applications' | 'mangas' | 'chapters' | 'announcements' | 'audit'
 
 const emptyMangaForm = {
   title: '',
@@ -36,15 +39,20 @@ export function Admin({
   user,
   mangas,
   onCatalogChanged,
+  onAnnouncementsChanged,
 }: {
   user: User
   mangas: Manga[]
   onCatalogChanged: () => Promise<void>
+  onAnnouncementsChanged?: () => void
 }) {
   const isFullAdmin = user.role === 'admin'
-  const [tab, setTab] = useState<AdminTab>('users')
+  const isStaffUser = isStaff(user)
+  const [tab, setTab] = useState<AdminTab>(isStaffUser ? 'users' : 'mangas')
   const [stats, setStats] = useState<AdminStats | null>(null)
   const [users, setUsers] = useState<AdminUser[]>([])
+  const [applications, setApplications] = useState<RoleApplication[]>([])
+  const [reviewNotes, setReviewNotes] = useState<Record<number, string>>({})
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([])
   const [roleDrafts, setRoleDrafts] = useState<Record<number, UserRole>>({})
   const [pointsDrafts, setPointsDrafts] = useState<Record<number, { amount: string; note: string }>>({})
@@ -57,6 +65,11 @@ export function Admin({
   const [chapterNum, setChapterNum] = useState('2')
   const [chapterTitle, setChapterTitle] = useState('')
   const [pageUrlsText, setPageUrlsText] = useState('')
+
+  const [announcements, setAnnouncements] = useState<SiteAnnouncement[]>([])
+  const [annTitle, setAnnTitle] = useState('')
+  const [annBody, setAnnBody] = useState('')
+  const [annVariant, setAnnVariant] = useState<'info' | 'warning' | 'promo'>('info')
 
   const [busy, setBusy] = useState(false)
   const [uploading, setUploading] = useState(false)
@@ -79,16 +92,32 @@ export function Admin({
     setAuditLogs(await api<AuditLog[]>('/admin/audit-logs'))
   }
 
+  async function loadAnnouncements() {
+    setAnnouncements(await api<SiteAnnouncement[]>('/announcements'))
+    onAnnouncementsChanged?.()
+  }
+
+  async function loadApplications() {
+    if (!isFullAdmin) return
+    setApplications(await api<RoleApplication[]>('/admin/applications'))
+  }
+
   async function loadChapters(mangaId: number) {
     if (!mangaId) { setChapters([]); return }
     setChapters(await api<ChapterSummary[]>(`/mangas/${mangaId}/chapters`))
   }
 
   useEffect(() => {
-    void loadStats().catch((e) => setError(errorText(e)))
-    void loadUsers().catch((e) => setError(errorText(e)))
-    void loadAudit().catch((e) => setError(errorText(e)))
-  }, [])
+    if (isStaffUser) {
+      void loadStats().catch((e) => setError(errorText(e)))
+      void loadUsers().catch((e) => setError(errorText(e)))
+      void loadAudit().catch((e) => setError(errorText(e)))
+      void loadAnnouncements().catch((e) => setError(errorText(e)))
+    }
+    if (isFullAdmin) {
+      void loadApplications().catch((e) => setError(errorText(e)))
+    }
+  }, [isStaffUser, isFullAdmin])
 
   useEffect(() => {
     if (!chapterMangaId && mangas.length > 0) setChapterMangaId(mangas[0].id)
@@ -105,7 +134,9 @@ export function Admin({
     try {
       await action()
       if (successText) setMessage(successText)
-      await Promise.all([loadStats(), loadAudit()])
+      if (isStaffUser) {
+        await Promise.all([loadStats(), loadAudit()])
+      }
     } catch (err) {
       setError(errorText(err))
     } finally {
@@ -260,27 +291,53 @@ export function Admin({
   }
 
   const nowMs = Date.now()
+  const pendingAppsCount = applications.filter((a) => a.status === 'pending').length
+
+  async function handleReviewApplication(app: RoleApplication, decision: 'approve' | 'reject') {
+    const note = (reviewNotes[app.id] ?? '').trim() || null
+    await run(async () => {
+      await api<RoleApplication>(`/admin/applications/${app.id}/review`, 'POST', { decision, note })
+      setReviewNotes((prev) => ({ ...prev, [app.id]: '' }))
+      await Promise.all([loadApplications(), loadUsers()])
+    }, decision === 'approve'
+      ? `@${app.username} kullanıcısının başvurusu onaylandı.`
+      : `@${app.username} kullanıcısının başvurusu reddedildi.`)
+  }
 
   return (
     <section className="stack">
       <div className="heading">
         <div>
-          <p className="label">{isFullAdmin ? 'TAM YETKİLİ YÖNETİM' : 'MODERATÖR PANELİ'}</p>
-          <h2 className="inline-title"><Shield size={26} /> {isFullAdmin ? 'Admin Paneli' : 'Mod Paneli'}</h2>
+          <p className="label">{isFullAdmin ? 'TAM YETKİLİ YÖNETİM' : isStaffUser ? 'MODERATÖR PANELİ' : 'YAZAR PANELİ'}</p>
+          <h2 className="inline-title"><Shield size={26} /> {isFullAdmin ? 'Admin Paneli' : isStaffUser ? 'Mod Paneli' : 'Yazar Paneli'}</h2>
         </div>
         <div className="filters">
-          <button className={tab === 'users' ? 'selected' : ''} onClick={() => setTab('users')}>
-            <Users size={14} /> Kullanıcılar & Moderasyon
-          </button>
+          {isStaffUser && (
+            <button className={tab === 'users' ? 'selected' : ''} onClick={() => setTab('users')}>
+              <Users size={14} /> Kullanıcılar & Moderasyon
+            </button>
+          )}
+          {isFullAdmin && (
+            <button className={tab === 'applications' ? 'selected' : ''} onClick={() => setTab('applications')}>
+              <ClipboardList size={14} /> Başvurular {pendingAppsCount > 0 ? `(${pendingAppsCount})` : ''}
+            </button>
+          )}
           <button className={tab === 'mangas' ? 'selected' : ''} onClick={() => setTab('mangas')}>
             <Plus size={14} /> Mangalar
           </button>
           <button className={tab === 'chapters' ? 'selected' : ''} onClick={() => setTab('chapters')}>
             <BookOpen size={14} /> Bölümler
           </button>
-          <button className={tab === 'audit' ? 'selected' : ''} onClick={() => setTab('audit')}>
-            <History size={14} /> Denetim Kaydı ({auditLogs.length})
-          </button>
+          {isStaffUser && (
+            <button className={tab === 'announcements' ? 'selected' : ''} onClick={() => setTab('announcements')}>
+              <Megaphone size={14} /> Duyurular ({announcements.filter((a) => a.isActive).length})
+            </button>
+          )}
+          {isStaffUser && (
+            <button className={tab === 'audit' ? 'selected' : ''} onClick={() => setTab('audit')}>
+              <History size={14} /> Denetim Kaydı ({auditLogs.length})
+            </button>
+          )}
         </div>
       </div>
 
@@ -368,6 +425,7 @@ export function Admin({
                           disabled={busy || u.id === user.id}
                           onChange={(e) => setRoleDrafts((prev) => ({ ...prev, [u.id]: e.target.value as UserRole }))}>
                           <option value="user">Üye (user)</option>
+                          <option value="author">Yazar (author)</option>
                           <option value="moderator">Moderatör (moderator)</option>
                           <option value="admin">Admin (tam yetki)</option>
                         </select>
@@ -403,6 +461,75 @@ export function Admin({
               )
             })}
           </div>
+        </div>
+      )}
+
+      {tab === 'applications' && isFullAdmin && (
+        <div className="community-panel stack">
+          <div className="friend-row">
+            <h3>Yazarlık & Moderatörlük Başvuruları ({applications.length})</h3>
+            <button className="secondary" disabled={busy} onClick={() => void run(loadApplications)}>Yenile</button>
+          </div>
+          {applications.length === 0 ? (
+            <p className="muted">Henüz gelen bir başvuru yok.</p>
+          ) : (
+            <div className="admin-users-list">
+              {applications.map((app) => (
+                <div key={app.id} className="admin-user-card">
+                  <div className="friend-row">
+                    <div className="inline-form">
+                      <strong>@{app.username}</strong>
+                      <span className="muted">({app.fullName})</span>
+                      <span className={`role-badge role-${app.requestedRole}`}>
+                        {app.requestedRole === 'author' ? 'YAZAR BAŞVURUSU' : 'MOD BAŞVURUSU'}
+                      </span>
+                      <span className={`status-pill status-${app.status}`}>
+                        {app.status === 'pending' ? 'Bekliyor' : app.status === 'approved' ? 'Onaylandı' : 'Reddedildi'}
+                      </span>
+                    </div>
+                    <small className="muted">{formatDate(app.createdAt)}</small>
+                  </div>
+                  <p>{app.message}</p>
+                  {app.portfolioUrl && (
+                    <small>
+                      Portföy: <a href={app.portfolioUrl} target="_blank" rel="noreferrer">{app.portfolioUrl}</a>
+                    </small>
+                  )}
+                  {app.status === 'pending' ? (
+                    <div className="admin-user-actions">
+                      <input
+                        style={{ flex: 1, minWidth: 220 }}
+                        maxLength={300}
+                        placeholder="Karar notu (isteğe bağlı, kullanıcıya bildirim olarak gider)"
+                        value={reviewNotes[app.id] ?? ''}
+                        onChange={(e) => setReviewNotes((prev) => ({ ...prev, [app.id]: e.target.value }))}
+                      />
+                      <div className="inline-form">
+                        <button
+                          className="primary"
+                          disabled={busy}
+                          onClick={() => void handleReviewApplication(app, 'approve')}>
+                          <CheckCircle2 size={14} /> Onayla
+                        </button>
+                        <button
+                          className="danger-btn"
+                          disabled={busy}
+                          onClick={() => void handleReviewApplication(app, 'reject')}>
+                          <XCircle size={14} /> Reddet
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <small className="muted">
+                      Değerlendiren: @{app.reviewedByUsername ?? '—'}
+                      {app.reviewedAt ? ` · ${formatDate(app.reviewedAt)}` : ''}
+                      {app.reviewNote ? ` · Not: ${app.reviewNote}` : ''}
+                    </small>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -457,20 +584,22 @@ export function Admin({
                 </div>
                 <div className="inline-form">
                   <button className="secondary" onClick={() => startEditManga(m)}>Düzenle</button>
-                  <button
-                    className="danger-btn"
-                    disabled={busy}
-                    onClick={() => {
-                      if (window.confirm(`"${m.title}" mangasını silmek istediğine emin misin?`)) {
-                        void run(async () => {
-                          await api(`/admin/mangas/${m.id}`, 'DELETE')
-                          if (editingMangaId === m.id) resetMangaForm()
-                          await onCatalogChanged()
-                        }, `"${m.title}" silindi.`)
-                      }
-                    }}>
-                    <Trash2 size={14} /> Sil
-                  </button>
+                  {isStaffUser && (
+                    <button
+                      className="danger-btn"
+                      disabled={busy}
+                      onClick={() => {
+                        if (window.confirm(`"${m.title}" mangasını silmek istediğine emin misin?`)) {
+                          void run(async () => {
+                            await api(`/admin/mangas/${m.id}`, 'DELETE')
+                            if (editingMangaId === m.id) resetMangaForm()
+                            await onCatalogChanged()
+                          }, `"${m.title}" silindi.`)
+                        }
+                      }}>
+                      <Trash2 size={14} /> Sil
+                    </button>
+                  )}
                 </div>
               </div>
             ))}
@@ -520,16 +649,103 @@ export function Admin({
                     <strong>Bölüm {ch.chapterNumber} · {ch.title}</strong>
                     <div><small className="muted">{ch.pageCount} sayfa · {formatDate(ch.createdAt)}</small></div>
                   </div>
-                  <button
-                    className="danger-btn"
-                    disabled={busy}
-                    onClick={() => void run(async () => {
-                      await api(`/admin/chapters/${ch.id}`, 'DELETE')
-                      await loadChapters(chapterMangaId)
-                      await onCatalogChanged()
-                    }, `Bölüm ${ch.chapterNumber} silindi.`)}>
-                    <Trash2 size={14} /> Sil
-                  </button>
+                  {isStaffUser && (
+                    <button
+                      className="danger-btn"
+                      disabled={busy}
+                      onClick={() => void run(async () => {
+                        await api(`/admin/chapters/${ch.id}`, 'DELETE')
+                        await loadChapters(chapterMangaId)
+                        await onCatalogChanged()
+                      }, `Bölüm ${ch.chapterNumber} silindi.`)}>
+                      <Trash2 size={14} /> Sil
+                    </button>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
+      {tab === 'announcements' && (
+        <div className="community-layout">
+          <form
+            className="community-panel stack"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void run(async () => {
+                await api<SiteAnnouncement>('/announcements', 'POST', {
+                  title: annTitle,
+                  body: annBody,
+                  variant: annVariant,
+                  isActive: true,
+                })
+                setAnnTitle('')
+                setAnnBody('')
+                setAnnVariant('info')
+                await loadAnnouncements()
+              }, 'Site duyurusu yayınlandı.')
+            }}>
+            <h3>Yeni Site Duyuru Bandı</h3>
+            <label>
+              Başlık
+              <input value={annTitle} onChange={(e) => setAnnTitle(e.target.value)} minLength={3} maxLength={120} required />
+            </label>
+            <label>
+              Mesaj
+              <textarea rows={3} value={annBody} onChange={(e) => setAnnBody(e.target.value)} minLength={5} maxLength={400} required />
+            </label>
+            <label>
+              Görünüm Türü
+              <select value={annVariant} onChange={(e) => setAnnVariant(e.target.value as 'info' | 'warning' | 'promo')}>
+                <option value="info">Bilgi (Yeşil)</option>
+                <option value="promo">Güncelleme / Etkinlik (Vurgulu)</option>
+                <option value="warning">Uyarı / Bakım (Turuncu)</option>
+              </select>
+            </label>
+            <button className="primary align-start" disabled={busy}>Duyuruyu Yayınla</button>
+          </form>
+
+          <div className="community-panel stack">
+            <div className="friend-row">
+              <h3>Kayıtlı Duyurular ({announcements.length})</h3>
+              <button className="secondary" disabled={busy} onClick={() => void run(loadAnnouncements)}>Yenile</button>
+            </div>
+            {announcements.length === 0 ? (
+              <p className="muted">Henüz duyuru eklenmemiş.</p>
+            ) : (
+              announcements.map((a) => (
+                <div key={a.id} className="friend-row rule-item">
+                  <div>
+                    <div className="inline-form">
+                      <strong>{a.title}</strong>
+                      <span className={a.isActive ? 'points-pill' : 'role-badge role-moderator'}>
+                        {a.isActive ? 'Yayında' : 'Pasif'}
+                      </span>
+                    </div>
+                    <small className="muted">{a.body} · {formatDate(a.createdAt)}</small>
+                  </div>
+                  <div className="inline-form">
+                    <button
+                      className="secondary compact-btn"
+                      disabled={busy}
+                      onClick={() => void run(async () => {
+                        await api(`/announcements/${a.id}/toggle`, 'PUT')
+                        await loadAnnouncements()
+                      }, 'Duyuru durumu güncellendi.')}>
+                      {a.isActive ? 'Pasifleştir' : 'Aktifleştir'}
+                    </button>
+                    <button
+                      className="danger-btn compact-btn"
+                      disabled={busy}
+                      onClick={() => void run(async () => {
+                        await api(`/announcements/${a.id}`, 'DELETE')
+                        await loadAnnouncements()
+                      }, 'Duyuru silindi.')}>
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
                 </div>
               ))
             )}

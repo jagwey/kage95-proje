@@ -127,6 +127,14 @@ public static class HttpContextUserExtensions
         return user;
     }
 
+    public static User RequireCatalogEditor(this HttpContext context)
+    {
+        var user = context.RequireCurrentUser();
+        if (!UserRoles.CanManageCatalog(user.Role))
+            throw new ApiException(StatusCodes.Status403Forbidden, "Bu işlem için yazar, moderatör veya admin yetkisi gerekiyor.");
+        return user;
+    }
+
     public static User RequireStaff(this HttpContext context)
     {
         var user = context.RequireCurrentUser();

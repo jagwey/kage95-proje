@@ -21,7 +21,37 @@ public record RegisterRequest(
     string LastName,
     string Email,
     string Username,
-    string Password
+    string Password,
+    bool ApplyAsAuthor = false,
+    string? ApplicationMessage = null,
+    string? PortfolioUrl = null
+);
+
+public record RoleApplicationDto(
+    uint Id,
+    uint UserId,
+    string Username,
+    string FullName,
+    string CurrentRole,
+    string RequestedRole,
+    string Message,
+    string? PortfolioUrl,
+    string Status,
+    string? ReviewedByUsername,
+    string? ReviewNote,
+    DateTime CreatedAt,
+    DateTime? ReviewedAt
+);
+
+public record CreateRoleApplicationRequest(
+    string RequestedRole,
+    string Message,
+    string? PortfolioUrl = null
+);
+
+public record ReviewRoleApplicationRequest(
+    string Decision,
+    string? Note = null
 );
 
 public record LoginRequest(string Login, string Password);
