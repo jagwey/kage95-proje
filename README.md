@@ -5,7 +5,7 @@ KAGE95, **React 19 + TypeScript + Vite** arayüzü ve **ASP.NET Core 10 + Entity
 ## Özellikler
 
 - **Katalog & Okuyucu:** Tür filtreleme, arama, sıralama, dikey (Webtoon) ve tek sayfa bölüm okuyucu.
-- **Hesap & Güvenlik:** Tuzlu BouncyCastle Scrypt (`N=131072, r=8, p=1`) parola özeti, SHA-256 hash’li `HttpOnly` oturum çerezi (`kage95_session`), aynı tarayıcıda **çoklu hesap değiştirici** (`kage95_accounts` + `GET /api/auth/accounts`, `POST /api/auth/switch`) ve **sekme başına bağımsız oturum** (`Authorization: Bearer` + `sessionStorage`), `X-Kage95: 1` CSRF koruması ve RBAC (`user`, `author`, `moderator`, `admin`).
+- **Hesap & Güvenlik:** Tuzlu BouncyCastle Scrypt (`N=131072, r=8, p=1`) parola özeti, **sekme başına bağımsız oturum** (`Authorization: Bearer` + `sessionStorage`, `X-Kage95-Tab-Auth: 1` — aynı tarayıcının iki sekmesinde iki farklı hesap aynı anda açık kalabilir), Swagger/API istemcileri için `HttpOnly` çerez fallback’i (`kage95_session`), `X-Kage95: 1` CSRF koruması ve RBAC (`user`, `author`, `moderator`, `admin`).
 - **Topluluk & Etkileşim:** Favoriler, okuma listesi, 1–10 puanlama, spoiler (`||...||`) destekli yanıtlı yorumlar, yorum beğenme, bildirimler, puan/seviye/rozet sistemi ve liderlik tablosu.
 - **Sosyal:** Arkadaşlık istekleri, engelleme, gerçek zamanlıya yakın DM sohbet ve manga paylaşımı.
 - **Admin & Moderasyon Paneli:** Kapak/sayfa görseli yükleme (`POST /api/admin/upload`), manga/bölüm CRUD, kullanıcı rol/puan/ban/mute yönetimi ve `audit_logs` denetim kaydı.

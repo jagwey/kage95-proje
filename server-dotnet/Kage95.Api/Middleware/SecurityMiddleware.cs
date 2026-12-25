@@ -89,8 +89,9 @@ public partial class SecurityAndSessionMiddleware(RequestDelegate next)
                 return;
             }
 
+            var isTabAuth = context.Request.Headers["X-Kage95-Tab-Auth"].ToString() == "1";
             var token = ExtractBearerToken(context.Request)
-                ?? (context.Request.Cookies.TryGetValue(SessionCookieName, out var cookieToken) ? cookieToken : null);
+                ?? (!isTabAuth && context.Request.Cookies.TryGetValue(SessionCookieName, out var cookieToken) ? cookieToken : null);
             if (IsValidToken(token))
             {
                 var hash = HashToken(token!);

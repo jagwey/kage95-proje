@@ -32,16 +32,6 @@ export type User = {
   mutedUntil?: string | null
 }
 
-export type SavedAccount = {
-  id: number
-  username: string
-  firstName: string
-  lastName: string
-  role: UserRole
-  avatarUrl?: string | null
-  active: boolean
-}
-
 export type ProfileSummary = { id: number; username: string; role: UserRole }
 export type Friend = ProfileSummary & { status: 'pending' | 'accepted'; requestedBy: number }
 export type BlockedUser = ProfileSummary
@@ -426,6 +416,7 @@ export async function api<T = void>(path: string, method = 'GET', body?: object)
     response = await fetch('/api' + path, {
       method,
       headers: {
+        'X-Kage95-Tab-Auth': '1',
         ...(tabToken ? { Authorization: `Bearer ${tabToken}` } : {}),
         ...(method === 'GET' ? {} : { 'X-Kage95': '1' }),
         ...(body ? { 'Content-Type': 'application/json' } : {}),
@@ -458,6 +449,7 @@ export async function uploadImage(path: string, file: File): Promise<string> {
     response = await fetch('/api' + path, {
       method: 'POST',
       headers: {
+        'X-Kage95-Tab-Auth': '1',
         ...(tabToken ? { Authorization: `Bearer ${tabToken}` } : {}),
         'X-Kage95': '1',
       },
