@@ -61,6 +61,14 @@ public partial class SecurityAndSessionMiddleware(RequestDelegate next)
 
     public static bool IsValidToken(string? token) => !string.IsNullOrEmpty(token) && TokenRegex().IsMatch(token);
 
+    public static string? ExtractBearerToken(HttpRequest request)
+    {
+        var auth = request.Headers.Authorization.ToString();
+        if (!auth.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) return null;
+        var candidate = auth["Bearer ".Length..].Trim();
+        return IsValidToken(candidate) ? candidate : null;
+    }
+
     public static byte[] HashToken(string token) => SHA256.HashData(Encoding.UTF8.GetBytes(token));
 
     public async Task InvokeAsync(HttpContext context, Kage95DbContext db)
@@ -81,9 +89,11 @@ public partial class SecurityAndSessionMiddleware(RequestDelegate next)
                 return;
             }
 
-            if (context.Request.Cookies.TryGetValue(SessionCookieName, out var token) && IsValidToken(token))
+            var token = ExtractBearerToken(context.Request)
+                ?? (context.Request.Cookies.TryGetValue(SessionCookieName, out var cookieToken) ? cookieToken : null);
+            if (IsValidToken(token))
             {
-                var hash = HashToken(token);
+                var hash = HashToken(token!);
                 var now = DateTime.UtcNow;
                 var session = await db.Sessions
                     .AsNoTracking()

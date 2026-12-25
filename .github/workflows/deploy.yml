@@ -1,8 +1,8 @@
-name: Deploy KAGE95 to GitHub Pages
+name: Deploy KAGE95 Static Preview (Manual)
 
+# Otomatik push yayını devre dışı: gerçek KAGE95 uygulaması ASP.NET Core 10 + MySQL 8.4 kullanır
+# (Dockerfile / railway.toml). GitHub Pages yalnızca elle tetiklenen statik katalog önizlemesidir.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:

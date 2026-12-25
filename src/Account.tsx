@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { X } from 'lucide-react'
-import { api, errorText, type User } from './api'
+import { api, errorText, setTabToken, type User } from './api'
 
 export function Modal({ children, label, close, className = '' }: {
   children: ReactNode; label: string; close: () => void; className?: string
@@ -58,7 +58,8 @@ export function Account({
             portfolioUrl: applyAsAuthor ? (String(raw.portfolioUrl ?? '').trim() || null) : null,
           }
         : raw
-      const { user } = await api<{ user: User }>(register ? '/auth/register' : '/auth/login', 'POST', body)
+      const { user, token } = await api<{ user: User; token?: string | null }>(register ? '/auth/register' : '/auth/login', 'POST', body)
+      if (token) setTabToken(token)
       await signedIn(user)
     } catch (error) {
       setError(errorText(error))

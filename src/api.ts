@@ -32,6 +32,16 @@ export type User = {
   mutedUntil?: string | null
 }
 
+export type SavedAccount = {
+  id: number
+  username: string
+  firstName: string
+  lastName: string
+  role: UserRole
+  avatarUrl?: string | null
+  active: boolean
+}
+
 export type ProfileSummary = { id: number; username: string; role: UserRole }
 export type Friend = ProfileSummary & { status: 'pending' | 'accepted'; requestedBy: number }
 export type BlockedUser = ProfileSummary
@@ -386,12 +396,37 @@ export function notifyPoints(points?: number) {
   }
 }
 
+const tabTokenKey = 'kage95_tab_token'
+
+export function getTabToken(): string | null {
+  try {
+    return sessionStorage.getItem(tabTokenKey)
+  } catch {
+    return null
+  }
+}
+
+export function setTabToken(token?: string | null) {
+  try {
+    if (token) sessionStorage.setItem(tabTokenKey, token)
+    else sessionStorage.removeItem(tabTokenKey)
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
+export function clearTabToken() {
+  setTabToken(null)
+}
+
 export async function api<T = void>(path: string, method = 'GET', body?: object): Promise<T> {
   let response: Response
+  const tabToken = getTabToken()
   try {
     response = await fetch('/api' + path, {
       method,
       headers: {
+        ...(tabToken ? { Authorization: `Bearer ${tabToken}` } : {}),
         ...(method === 'GET' ? {} : { 'X-Kage95': '1' }),
         ...(body ? { 'Content-Type': 'application/json' } : {}),
       },
@@ -417,11 +452,15 @@ export async function api<T = void>(path: string, method = 'GET', body?: object)
 export async function uploadImage(path: string, file: File): Promise<string> {
   const form = new FormData()
   form.append('file', file)
+  const tabToken = getTabToken()
   let response: Response
   try {
     response = await fetch('/api' + path, {
       method: 'POST',
-      headers: { 'X-Kage95': '1' },
+      headers: {
+        ...(tabToken ? { Authorization: `Bearer ${tabToken}` } : {}),
+        'X-Kage95': '1',
+      },
       body: form,
     })
   } catch {

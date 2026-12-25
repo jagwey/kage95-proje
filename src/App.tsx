@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowUpDown, BookOpen, Eye, Heart, Layers, Megaphone, MessageSquare, Search, Shield, Sparkles, Star, Trophy, X } from 'lucide-react'
 import { Account, Modal } from './Account'
+import { AccountSwitcher } from './AccountSwitcher'
 import { Admin } from './Admin'
 import { Collections } from './Collections'
 import { Community } from './Community'
@@ -14,10 +15,12 @@ import { Reader } from './Reader'
 import {
   api,
   canManageCatalog,
+  clearTabToken,
   errorText,
   mediaUrl,
   readingStatusLabels,
   roleLabel,
+  setTabToken,
   subscribePoints,
   type ApplicationRole,
   type ChapterSummary,
@@ -25,6 +28,7 @@ import {
   type ReadingListItem,
   type ReadingStatus,
   type RecommendedManga,
+  type SavedAccount,
   type SiteAnnouncement,
   type User,
 } from './api'
@@ -83,6 +87,7 @@ function App() {
   const [savingAccount, setSavingAccount] = useState(false)
   const [savingFavorite, setSavingFavorite] = useState(false)
   const [account, setAccount] = useState<{ user: User; favorites: number[] | null } | null>(null)
+  const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>([])
   const [guestFavorites, setGuestFavorites] = useState(readGuestFavorites)
 
   const user = account?.user ?? null
@@ -109,6 +114,7 @@ function App() {
     void refreshCatalog()
     void refreshAnnouncements()
     void refreshRecommendations()
+    void refreshSavedAccounts()
     let active = true
     api<{ user: User | null }>('/auth/me').then(async ({ user }) => {
       if (active && user) {
@@ -173,6 +179,11 @@ function App() {
     try { setRecommendations(await api<RecommendedManga[]>('/mangas/recommendations?limit=6')) } catch { /* ignore */ }
   }
 
+  async function refreshSavedAccounts() {
+    if (demo) return
+    try { setSavedAccounts(await api<SavedAccount[]>('/auth/accounts')) } catch { /* ignore */ }
+  }
+
   function dismissAnnouncement(id: number) {
     setDismissedAnnouncementIds((prev) => {
       const next = prev.includes(id) ? prev : [...prev, id]
@@ -194,6 +205,7 @@ function App() {
       setAccount({ user, favorites })
       setReadingList(rlist)
       void refreshRecommendations()
+      void refreshSavedAccounts()
     } catch (error) {
       setError(errorText(error))
     } finally {
@@ -225,10 +237,26 @@ function App() {
   }
 
   function clearSessionState() {
+    clearTabToken()
     setAccount(null)
     setReadingList([])
     setShare(null)
     setPage('all')
+  }
+
+  async function switchAccount(targetUserId: number) {
+    setSavingAccount(true)
+    setError('')
+    try {
+      const { user, token } = await api<{ user: User; token?: string | null }>('/auth/switch', 'POST', { userId: targetUserId })
+      if (token) setTabToken(token)
+      await signedIn(user)
+    } catch (error) {
+      setError(errorText(error))
+      void refreshSavedAccounts()
+    } finally {
+      setSavingAccount(false)
+    }
   }
 
   async function logout() {
@@ -237,6 +265,7 @@ function App() {
     try {
       await api('/auth/logout', 'POST')
       clearSessionState()
+      void refreshSavedAccounts()
     } catch (error) {
       setError(errorText(error))
     } finally {
@@ -400,11 +429,33 @@ function App() {
                 <span>@{user.username}</span>
                 {userBadge && <span className={`role-badge role-${user.role}`}>{userBadge}</span>}
               </button>
-              <button className="secondary" disabled={savingAccount || savingFavorite}
-                onClick={() => void logout()}>Çıkış</button>
+              <AccountSwitcher
+                accounts={savedAccounts}
+                busy={savingAccount || savingFavorite}
+                onSwitch={(id) => void switchAccount(id)}
+                onAddAccount={() => {
+                  setAccountOptions({ register: false, applyAsAuthor: false })
+                  setShowAccount(true)
+                }}
+                onLogout={() => void logout()}
+              />
             </>
           ) : (
-            <button className="primary" disabled={checkingSession} onClick={() => setShowAccount(true)}>Giriş yap</button>
+            <div className="account-guest-controls">
+              {savedAccounts.length > 0 && (
+                <AccountSwitcher
+                  accounts={savedAccounts}
+                  busy={savingAccount || checkingSession}
+                  onSwitch={(id) => void switchAccount(id)}
+                  onAddAccount={() => {
+                    setAccountOptions({ register: false, applyAsAuthor: false })
+                    setShowAccount(true)
+                  }}
+                  onLogout={() => void logout()}
+                />
+              )}
+              <button className="primary" disabled={checkingSession} onClick={() => setShowAccount(true)}>Giriş yap</button>
+            </div>
           )}
         </div>}
       </header>

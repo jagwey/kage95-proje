@@ -14,7 +14,17 @@ public record UserDto(
 );
 
 public record AuthMeResponse(UserDto? User, int PointsEarned = 0);
-public record AuthResponse(UserDto User, int PointsEarned = 0);
+public record AuthResponse(UserDto User, int PointsEarned = 0, string? Token = null);
+public record SavedAccountDto(
+    uint Id,
+    string Username,
+    string FirstName,
+    string LastName,
+    string Role,
+    string? AvatarUrl,
+    bool Active
+);
+public record SwitchAccountRequest(uint UserId);
 
 public record RegisterRequest(
     string FirstName,

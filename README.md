@@ -5,7 +5,7 @@ KAGE95, **React 19 + TypeScript + Vite** arayüzü ve **ASP.NET Core 10 + Entity
 ## Özellikler
 
 - **Katalog & Okuyucu:** Tür filtreleme, arama, sıralama, dikey (Webtoon) ve tek sayfa bölüm okuyucu.
-- **Hesap & Güvenlik:** Tuzlu BouncyCastle Scrypt (`N=131072, r=8, p=1`) parola özeti, SHA-256 hash’li `HttpOnly` oturum çerezi (`kage95_session`), `X-Kage95: 1` CSRF koruması ve RBAC (`user`, `moderator`, `admin`).
+- **Hesap & Güvenlik:** Tuzlu BouncyCastle Scrypt (`N=131072, r=8, p=1`) parola özeti, SHA-256 hash’li `HttpOnly` oturum çerezi (`kage95_session`), aynı tarayıcıda **çoklu hesap değiştirici** (`kage95_accounts` + `GET /api/auth/accounts`, `POST /api/auth/switch`) ve **sekme başına bağımsız oturum** (`Authorization: Bearer` + `sessionStorage`), `X-Kage95: 1` CSRF koruması ve RBAC (`user`, `author`, `moderator`, `admin`).
 - **Topluluk & Etkileşim:** Favoriler, okuma listesi, 1–10 puanlama, spoiler (`||...||`) destekli yanıtlı yorumlar, yorum beğenme, bildirimler, puan/seviye/rozet sistemi ve liderlik tablosu.
 - **Sosyal:** Arkadaşlık istekleri, engelleme, gerçek zamanlıya yakın DM sohbet ve manga paylaşımı.
 - **Admin & Moderasyon Paneli:** Kapak/sayfa görseli yükleme (`POST /api/admin/upload`), manga/bölüm CRUD, kullanıcı rol/puan/ban/mute yönetimi ve `audit_logs` denetim kaydı.
@@ -28,7 +28,7 @@ KAGE95, **React 19 + TypeScript + Vite** arayüzü ve **ASP.NET Core 10 + Entity
    ```sh
    npm ci
    ```
-3. Backend’i başlat (EF Core başlangıçta 16 MySQL tablosunu otomatik migrate eder ve `shared/mangas.json` ile başlangıç kataloğunu yükler):
+3. Backend’i başlat (EF Core başlangıçta **24 MySQL uygulama tablosunu** otomatik migrate eder ve `shared/mangas.json` ile başlangıç kataloğunu yükler):
    ```sh
    npm run start
    ```
@@ -63,4 +63,4 @@ DOTNET_HOSTBUILDER__RELOADCONFIGONCHANGE=false dotnet test server-dotnet/Kage95.
 
 ## Üretim & Dağıtım
 
-`Dockerfile` önce React uygulamasını (`npm run build`) derler, ardından `Kage95.Api` uygulamasını yayınlar ve tek konteynerde hem statik arayüzü hem API’yi sunar (`railway.toml` ile Railway uyumlu). GitHub Actions üzerindeki `deploy-pages.yml` ise isteğe bağlı statik katalog önizlemesi yayınlar.
+`Dockerfile` önce React uygulamasını (`npm run build`) derler, ardından `Kage95.Api` uygulamasını yayınlar ve tek konteynerde hem statik arayüzü hem API’yi sunar (`railway.toml` ile Railway uyumlu). GitHub Actions üzerindeki [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) dosyası, gerçek backend’siz statik katalog önizlemesi ile kafa karışıklığı olmaması için otomatik push’tan çıkarılmıştır ve yalnızca elle (`workflow_dispatch`) çalıştırılabilir.

@@ -23,6 +23,8 @@ public partial class AuthController(
 ) : ControllerBase
 {
     private static readonly TimeSpan SessionLifetime = TimeSpan.FromDays(7);
+    public const string AccountsCookieName = "kage95_accounts";
+    private const int MaxSavedAccounts = 5;
 
     [GeneratedRegex(@"^[^\s@]+@[^\s@]+\.[^\s@]+$")]
     private static partial Regex EmailRegex();
@@ -39,6 +41,105 @@ public partial class AuthController(
 
         var earned = await points.AwardDailyLoginAsync(user.Id);
         return Ok(new AuthMeResponse(ToDto(user), earned));
+    }
+
+    /// <summary>Bu tarayıcıda kayıtlı geçerli oturum hesaplarını listeler (token döndürmez).</summary>
+    [HttpGet("accounts")]
+    public async Task<ActionResult<List<SavedAccountDto>>> Accounts()
+    {
+        var activeUser = HttpContext.GetCurrentUser();
+        var tokens = ReadAccountTokens();
+        if (Request.Cookies.TryGetValue(SecurityAndSessionMiddleware.SessionCookieName, out var currentToken)
+            && SecurityAndSessionMiddleware.IsValidToken(currentToken)
+            && !tokens.Contains(currentToken))
+        {
+            tokens.Insert(0, currentToken);
+        }
+
+        if (tokens.Count == 0) return Ok(new List<SavedAccountDto>());
+
+        var hashToOrder = tokens
+            .Select((t, idx) => (Hash: SecurityAndSessionMiddleware.HashToken(t), idx))
+            .ToList();
+        var now = DateTime.UtcNow;
+        var hashes = hashToOrder.Select(x => x.Hash).ToList();
+
+        var sessions = await db.Sessions
+            .AsNoTracking()
+            .Include(s => s.User)
+            .Where(s => hashes.Contains(s.TokenHash) && s.ExpiresAt > now)
+            .ToListAsync();
+
+        var seenUsers = new HashSet<uint>();
+        var result = new List<SavedAccountDto>();
+        foreach (var entry in hashToOrder)
+        {
+            var match = sessions.FirstOrDefault(s => s.TokenHash.SequenceEqual(entry.Hash));
+            if (match?.User is null) continue;
+            var u = match.User;
+            if (u.BannedUntil.HasValue && u.BannedUntil.Value > now) continue;
+            if (!seenUsers.Add(u.Id)) continue;
+            result.Add(new SavedAccountDto(
+                u.Id,
+                u.Username,
+                u.FirstName,
+                u.LastName,
+                u.Role,
+                u.AvatarUrl,
+                activeUser is not null && activeUser.Id == u.Id
+            ));
+        }
+
+        return Ok(result);
+    }
+
+    /// <summary>Bu tarayıcıda kayıtlı başka bir hesaba tek tıkla geçiş yapar.</summary>
+    [HttpPost("switch")]
+    public async Task<ActionResult<AuthResponse>> SwitchAccount([FromBody] SwitchAccountRequest input)
+    {
+        var tokens = ReadAccountTokens();
+        if (Request.Cookies.TryGetValue(SecurityAndSessionMiddleware.SessionCookieName, out var currentToken)
+            && SecurityAndSessionMiddleware.IsValidToken(currentToken)
+            && !tokens.Contains(currentToken))
+        {
+            tokens.Insert(0, currentToken);
+        }
+
+        var now = DateTime.UtcNow;
+        string? matchedToken = null;
+        User? targetUser = null;
+
+        foreach (var token in tokens)
+        {
+            var hash = SecurityAndSessionMiddleware.HashToken(token);
+            var session = await db.Sessions
+                .AsNoTracking()
+                .Include(s => s.User)
+                .FirstOrDefaultAsync(s => s.TokenHash == hash && s.ExpiresAt > now);
+            if (session?.User != null && session.User.Id == input.UserId)
+            {
+                matchedToken = token;
+                targetUser = session.User;
+                break;
+            }
+        }
+
+        if (matchedToken is null || targetUser is null)
+            throw new ApiException(404, "Bu hesap için geçerli bir oturum bulunamadı. Lütfen yeniden giriş yap.");
+
+        if (targetUser.BannedUntil.HasValue && targetUser.BannedUntil.Value > now)
+        {
+            var reason = string.IsNullOrWhiteSpace(targetUser.BanReason) ? "" : $" Sebep: {targetUser.BanReason}";
+            throw new ApiException(403, $"Hesabın {targetUser.BannedUntil.Value:dd.MM.yyyy HH:mm} UTC tarihine kadar askıya alındı.{reason}");
+        }
+
+        var options = BuildCookieOptions();
+        options.MaxAge = SessionLifetime;
+        Response.Cookies.Append(SecurityAndSessionMiddleware.SessionCookieName, matchedToken, options);
+        WriteAccountTokens(tokens);
+
+        var earned = await points.AwardDailyLoginAsync(targetUser.Id);
+        return Ok(new AuthResponse(ToDto(targetUser), earned, matchedToken));
     }
 
     /// <summary>Yeni kullanıcı hesabı oluşturur ve oturum açar.</summary>
@@ -124,9 +225,9 @@ public partial class AuthController(
             }
         }
 
-        await StartSessionAsync(user.Id);
+        var sessionToken = await StartSessionAsync(user.Id);
         var earned = await points.AwardDailyLoginAsync(user.Id);
-        return StatusCode(StatusCodes.Status201Created, new AuthResponse(ToDto(user), earned));
+        return StatusCode(StatusCodes.Status201Created, new AuthResponse(ToDto(user), earned, sessionToken));
     }
 
     /// <summary>E-posta veya kullanıcı adı ve şifre ile giriş yapar.</summary>
@@ -153,9 +254,9 @@ public partial class AuthController(
             throw new ApiException(403, $"Hesabın {user.BannedUntil.Value:dd.MM.yyyy HH:mm} UTC tarihine kadar askıya alındı.{reason}");
         }
 
-        await StartSessionAsync(user.Id);
+        var sessionToken = await StartSessionAsync(user.Id);
         var earned = await points.AwardDailyLoginAsync(user.Id);
-        return Ok(new AuthResponse(ToDto(user), earned));
+        return Ok(new AuthResponse(ToDto(user), earned, sessionToken));
     }
 
     /// <summary>Mevcut şifreyi doğrulayarak yeni şifre belirler ve diğer oturumları kapatır.</summary>
@@ -191,24 +292,37 @@ public partial class AuthController(
     public async Task<IActionResult> LogoutAll()
     {
         var current = HttpContext.RequireCurrentUser();
-        var sessions = await db.Sessions.Where(s => s.UserId == current.Id).ToListAsync();
-        if (sessions.Count > 0)
+        var tokens = ReadAccountTokens();
+        var userSessions = await db.Sessions.Where(s => s.UserId == current.Id).ToListAsync();
+        if (userSessions.Count > 0)
         {
-            db.Sessions.RemoveRange(sessions);
+            var removedHashes = userSessions.Select(s => s.TokenHash).ToList();
+            tokens = tokens
+                .Where(t =>
+                {
+                    var h = SecurityAndSessionMiddleware.HashToken(t);
+                    return !removedHashes.Any(rh => rh.SequenceEqual(h));
+                })
+                .ToList();
+            db.Sessions.RemoveRange(userSessions);
             await db.SaveChangesAsync();
         }
+        WriteAccountTokens(tokens);
         Response.Cookies.Delete(SecurityAndSessionMiddleware.SessionCookieName, BuildCookieOptions());
         return NoContent();
     }
 
-    /// <summary>Aktif oturumu sonlandırır ve çerezi temizler.</summary>
+    /// <summary>Aktif oturumu sonlandırır ve çerezi temizler (diğer kayıtlı hesap oturumları korunur).</summary>
     [HttpPost("logout")]
     public async Task<IActionResult> Logout()
     {
-        if (Request.Cookies.TryGetValue(SecurityAndSessionMiddleware.SessionCookieName, out var token)
-            && SecurityAndSessionMiddleware.IsValidToken(token))
+        var tokens = ReadAccountTokens();
+        var token = SecurityAndSessionMiddleware.ExtractBearerToken(Request)
+            ?? (Request.Cookies.TryGetValue(SecurityAndSessionMiddleware.SessionCookieName, out var cookieToken) ? cookieToken : null);
+        if (SecurityAndSessionMiddleware.IsValidToken(token))
         {
-            var hash = SecurityAndSessionMiddleware.HashToken(token);
+            tokens.RemoveAll(t => t == token);
+            var hash = SecurityAndSessionMiddleware.HashToken(token!);
             var existing = await db.Sessions.FirstOrDefaultAsync(s => s.TokenHash == hash);
             if (existing != null)
             {
@@ -217,11 +331,12 @@ public partial class AuthController(
             }
         }
 
+        WriteAccountTokens(tokens);
         Response.Cookies.Delete(SecurityAndSessionMiddleware.SessionCookieName, BuildCookieOptions());
         return NoContent();
     }
 
-    private async Task StartSessionAsync(uint userId)
+    private async Task<string> StartSessionAsync(uint userId)
     {
         var bytes = RandomNumberGenerator.GetBytes(32);
         var token = Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
@@ -234,19 +349,69 @@ public partial class AuthController(
             ExpiresAt = DateTime.UtcNow.Add(SessionLifetime)
         });
 
+        var tokens = ReadAccountTokens();
         if (Request.Cookies.TryGetValue(SecurityAndSessionMiddleware.SessionCookieName, out var prev)
-            && SecurityAndSessionMiddleware.IsValidToken(prev))
+            && SecurityAndSessionMiddleware.IsValidToken(prev)
+            && !tokens.Contains(prev))
         {
-            var prevHash = SecurityAndSessionMiddleware.HashToken(prev);
-            var oldSession = await db.Sessions.FirstOrDefaultAsync(s => s.TokenHash == prevHash);
-            if (oldSession != null) db.Sessions.Remove(oldSession);
+            tokens.Insert(0, prev);
         }
+
+        // Remove any existing token belonging to the SAME user so switching keeps one fresh slot per user.
+        if (tokens.Count > 0)
+        {
+            var tokenHashes = tokens.Select(t => SecurityAndSessionMiddleware.HashToken(t)).ToList();
+            var existingForUser = await db.Sessions
+                .AsNoTracking()
+                .Where(s => s.UserId == userId && tokenHashes.Contains(s.TokenHash))
+                .Select(s => s.TokenHash)
+                .ToListAsync();
+            if (existingForUser.Count > 0)
+            {
+                tokens.RemoveAll(t =>
+                {
+                    var h = SecurityAndSessionMiddleware.HashToken(t);
+                    return existingForUser.Any(eh => eh.SequenceEqual(h));
+                });
+            }
+        }
+
+        tokens.RemoveAll(t => t == token);
+        tokens.Insert(0, token);
+        if (tokens.Count > MaxSavedAccounts)
+            tokens = tokens.Take(MaxSavedAccounts).ToList();
 
         await db.SaveChangesAsync();
 
         var options = BuildCookieOptions();
         options.MaxAge = SessionLifetime;
         Response.Cookies.Append(SecurityAndSessionMiddleware.SessionCookieName, token, options);
+        WriteAccountTokens(tokens);
+        return token;
+    }
+
+    private List<string> ReadAccountTokens()
+    {
+        if (!Request.Cookies.TryGetValue(AccountsCookieName, out var raw) || string.IsNullOrWhiteSpace(raw))
+            return [];
+        return raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(SecurityAndSessionMiddleware.IsValidToken)
+            .Distinct()
+            .Take(MaxSavedAccounts)
+            .ToList();
+    }
+
+    private void WriteAccountTokens(List<string> tokens)
+    {
+        var clean = tokens.Where(SecurityAndSessionMiddleware.IsValidToken).Distinct().Take(MaxSavedAccounts).ToList();
+        if (clean.Count == 0)
+        {
+            Response.Cookies.Delete(AccountsCookieName, BuildCookieOptions());
+            return;
+        }
+        var options = BuildCookieOptions();
+        options.MaxAge = SessionLifetime;
+        Response.Cookies.Append(AccountsCookieName, string.Join(',', clean), options);
     }
 
     private CookieOptions BuildCookieOptions() => new()
