@@ -13,3 +13,4 @@ dist
 server-dotnet/**/bin/
 server-dotnet/**/obj/
 server-dotnet/Kage95.Api/uploads/
+backups/kage95-full-*.sql
